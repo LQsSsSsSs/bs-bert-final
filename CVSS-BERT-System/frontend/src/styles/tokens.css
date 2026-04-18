@@ -1,0 +1,30 @@
+:root {
+  color-scheme: light;
+
+  --brand-main: #1157a7;
+  --brand-soft: #d7e8ff;
+  --brand-ink: #9ee1ff;
+
+  --bg-canvas: #edf3f8;
+  --bg-canvas-deep: #dfe8f0;
+  --bg-card: rgba(255, 255, 255, 0.86);
+  --bg-card-strong: rgba(255, 255, 255, 0.96);
+
+  --text-strong: #0f1f2d;
+  --text-main: #22394c;
+  --text-muted: #5d7587;
+
+  --line-soft: rgba(54, 85, 108, 0.2);
+  --line-strong: rgba(28, 58, 80, 0.32);
+
+  --ok: #087f5b;
+  --warn: #b06b00;
+  --danger: #bf2c1e;
+
+  --radius-lg: 20px;
+  --radius-md: 14px;
+  --radius-sm: 10px;
+
+  --shadow-soft: 0 16px 34px rgba(16, 39, 58, 0.12);
+  --shadow-lift: 0 18px 42px rgba(10, 31, 48, 0.2);
+}

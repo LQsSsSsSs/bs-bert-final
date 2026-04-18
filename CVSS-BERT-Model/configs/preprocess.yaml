@@ -1,0 +1,16 @@
+input_csv: data/nvd_cvss_data.csv
+output_dir: data/preprocessed
+cleaned_csv: cleaned_data.csv
+split_file: split_indices.json
+class_weights_file: class_weights.json
+manifest_file: manifest.json
+
+seed: 42
+validation_split: 0.1
+stratify_column: cwe
+
+# Class-Balanced Loss (effective number of samples)
+class_weight_beta: 0.9999
+fallback_labels:
+  - CWE-UNKNOWN
+  - CWE-OTHER

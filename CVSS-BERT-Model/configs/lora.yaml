@@ -1,0 +1,50 @@
+scheme: lora
+model_name_or_path: bert-classifier/bert-base-uncased-cve
+multilingual_model_name_or_path: bert-classifier/bert-base-multilingual-cased
+cve_model_name_or_path: bert-classifier/bert-base-uncased-cve
+seed: 42
+validation_split: 0.1
+max_length: 128
+num_train_epochs: 3
+early_stopping_enabled: true
+early_stopping_patience: 2
+early_stopping_min_delta: 0.001
+per_device_train_batch_size: 24
+per_device_eval_batch_size: 64
+gradient_accumulation_steps: 2
+learning_rate: 0.00012
+weight_decay: 0.01
+warmup_ratio: 0.05
+max_grad_norm: 1.0
+fp16: true
+gradient_checkpointing: true
+dropout: 0.08
+target_modules:
+- query
+- key
+- value
+- dense
+lora_r: 12
+lora_alpha: 24
+lora_dropout: 0.03
+task_loss_weights:
+  AV: 1.0
+  AC: 1.0
+  PR: 1.1
+  UI: 1.0
+  S: 1.0
+  C: 1.0
+  I: 1.0
+  A: 1.0
+  CWE: 1.8
+task_focal_gammas:
+  CWE: 1.5
+enable_cwe_resampling: true
+cwe_resampling_alpha: 0.5
+preprocessing:
+  enabled: false
+  artifact_dir: data/preprocessed
+  split_file: data/preprocessed/split_indices.json
+  class_weights_file: data/preprocessed/class_weights.json
+  use_fixed_split: true
+  use_class_weights: true
