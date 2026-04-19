@@ -204,6 +204,17 @@ python -m model_training.evaluate \
 
 沿用默认目录时，重启后端即可自动预热默认 predictor。
 
+### 5.6 手动下载两个预训练基座
+
+训练前需要先把 `CVSS-BERT-Model/bert-classifier` 下的两个基座目录准备好，仓库默认不跟踪这些预训练权重文件。
+
+- `CVSS-BERT-Model/bert-classifier/bert-base-uncased-cve/`
+  - 来源：<https://huggingface.co/sushanrai/CVE_BERT_DMSV>
+- `CVSS-BERT-Model/bert-classifier/bert-base-multilingual-cased/`
+  - 来源：<https://huggingface.co/google-bert/bert-base-multilingual-uncased>
+
+建议做法是直接从 Hugging Face 下载对应模型文件后，解压或同步到上述目录中，确保训练脚本能够读取到本地基座模型路径。若目录为空，LoRA 训练和评估流程将无法正常启动。
+
 ## 6. 常用 API
 
 | 方法 | 路径 | 说明 |

@@ -11,6 +11,14 @@
 CVSS-BERT-System/frontend/node_modules/
 CVSS-BERT-System/frontend/dist/
 
+# Workspace metadata
+.vscode/
+.github/
+
+# Pretrained base models
+CVSS-BERT-Model/bert-classifier/bert-base-multilingual-cased/
+CVSS-BERT-Model/bert-classifier/bert-base-uncased-cve/
+
 # NVD dataset archives
 CVSS-BERT-Model/nvd-datasets/*.zip
 
