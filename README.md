@@ -1,6 +1,9 @@
-# BERT-PEFT
+<h1 align="center">BERT-PEFT</h1>
 
 <div align="center">
+
+<p><strong>🔎 面向漏洞描述文本的 CVSS 多任务预测系统</strong></p>
+<p>🧩 数据处理 · 模型训练 · 在线推理 · 训练任务管理</p>
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)
@@ -8,23 +11,26 @@
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?logo=mysql&logoColor=white)
 ![LoRA](https://img.shields.io/badge/Training-LoRA-orange)
 
-面向漏洞描述文本的 CVSS 多任务预测系统  
-支持 数据处理、模型训练、在线推理、训练任务管理 的完整闭环。
-
 </div>
 
----
-## 研究题目
-- 基于BERT的漏洞描述自动分类与严重性预测
 
-## 项目亮点
+## 🧭 项目速览
 
-- 双层架构：模型层（训练/评估）+ 系统层（服务/前端）解耦
-- 训练方案：LoRA 双基座融合（multilingual + cve 专项）
-- 工程化复现：从 NVD 拉取到重训上线均可按命令复现
-- 系统化运营：支持预测历史、训练状态与配置化管理
+| 维度 | 内容 |
+| --- | --- |
+| 研究题目 | 基于 BERT 的漏洞描述自动分类与严重性预测 |
+| 默认方案 | LoRA 双基座融合（multilingual + cve 专项） |
+| 服务形态 | FastAPI 后端 + Vue 3 前端 + MySQL 日志 |
+| 复现范围 | 数据下载、清洗、训练、评估、上线验证 |
 
-## 目录导航
+## ✨ 项目亮点
+
+- 🏗️ 双层架构：模型层（训练/评估）+ 系统层（服务/前端）解耦
+- ⚙️ 训练方案：LoRA 双基座融合（multilingual + cve 专项）
+- 🚀 工程化复现：从 NVD 拉取到重训上线均可按命令复现
+- 📊 系统化运营：支持预测历史、训练状态与配置化管理
+
+## 🗂️ 目录导航
 
 - [1. 项目结构](#1-项目结构)
 - [2. 技术栈](#2-技术栈)
@@ -35,7 +41,7 @@
 - [7. 常见问题（FAQ）](#7-常见问题faq)
 - [8. 参考文档](#8-参考文档)
 
-## 1. 项目结构
+## 1. 📁 项目结构
 
 ```text
 bs-bert-final/
@@ -54,7 +60,7 @@ bs-bert-final/
    └─ frontend/
 ```
 
-## 2. 技术栈
+## 2. 🛠️ 技术栈
 
 | 层级 | 技术 |
 | --- | --- |
@@ -64,7 +70,7 @@ bs-bert-final/
 | 前端界面 | Vue 3, Vite, Element Plus, ECharts |
 | 数据存储 | MySQL 8.0 |
 
-## 3. 环境要求
+## 3. 🧰 环境要求
 
 - OS: Windows / Linux / macOS
 - Python: 3.10 或 3.11
@@ -87,11 +93,11 @@ conda install -n cvss-bert-peft -c conda-forge nodejs=20 -y
 - Windows 平台条件排除了 `bitsandbytes`
 - 前端包通过 `npm` 安装
 
-## 4. 三分钟快速启动（推理演示）
+## 4. ⚡ 三分钟快速启动（推理演示）
 
 > 适用于“先跑起来看效果”：直接使用仓库已有 LoRA 产物。
 
-### Step 1. 配置系统环境变量
+### Step 1. 🔧 配置系统环境变量
 
 ```bash
 cd CVSS-BERT-System
@@ -106,13 +112,13 @@ copy .env.example .env
 - `TRAINING_CONDA_ENV=cvss-bert-peft`
 - `NVD_DIR=../CVSS-BERT-Model/nvd-datasets`
 
-### Step 2. 初始化数据库
+### Step 2. 🗃️ 初始化数据库
 
 ```bash
 mysql -u root -p < CVSS-BERT-System/sql/init_bert_logs.sql
 ```
 
-### Step 3. 启动后端
+### Step 3. 🧠 启动后端
 
 ```bash
 cd CVSS-BERT-System
@@ -123,7 +129,7 @@ python main.py
 - 健康检查: http://127.0.0.1:8000/api/health
 - OpenAPI: http://127.0.0.1:8000/docs
 
-### Step 4. 启动前端
+### Step 4. 🎨 启动前端
 
 新开一个终端：
 
@@ -135,7 +141,7 @@ npm run dev
 
 前端地址: http://127.0.0.1:5173
 
-### Step 5. 最小验证
+### Step 5. ✅ 最小验证
 
 ```bash
 curl http://127.0.0.1:8000/api/health
@@ -145,11 +151,11 @@ curl -X POST http://127.0.0.1:8000/api/predict \
   -d "{\"description\":\"A remote attacker can execute arbitrary code due to input validation failure.\",\"training_method\":\"lora\"}"
 ```
 
-## 5. 完整复现流程（从数据到重训）
+## 5. 🧬 完整复现流程（从数据到重训）
 
 > 适用于“论文/实验复现”与“重新训练新模型”。
 
-### 5.1 下载 NVD 2.0 数据
+### 5.1 📥 下载 NVD 2.0 数据
 
 ```bash
 cd CVSS-BERT-Model
@@ -159,7 +165,7 @@ python nvd-datasets/fetch_nvdcve_dataset.py --start-year 2015 --end-year 2025
 
 默认输出目录：`CVSS-BERT-Model/nvd-datasets/`
 
-### 5.2 清洗数据并生成训练集 CSV
+### 5.2 🧹 清洗数据并生成训练集 CSV
 
 ```bash
 python data_processing/process_data.py \
@@ -169,7 +175,7 @@ python data_processing/process_data.py \
   --output data/nvd_cvss_data.csv
 ```
 
-### 5.3 训练 LoRA 双基座融合模型
+### 5.3 🏋️ 训练 LoRA 双基座融合模型
 
 ```bash
 python -m model_training.train_model \
@@ -184,7 +190,7 @@ python -m model_training.train_model \
 - `CVSS-BERT-Model/bert-classifier/profiles/lora/training_history.json`
 - `CVSS-BERT-Model/bert-classifier/profiles/lora/components/`
 
-### 5.4 评估模型
+### 5.4 📈 评估模型
 
 ```bash
 python -m model_training.evaluate \
@@ -195,7 +201,7 @@ python -m model_training.evaluate \
 
 评估结果文件：`CVSS-BERT-Model/bert-classifier/profiles/lora/evaluation.json`
 
-### 5.5 系统层加载新产物
+### 5.5 🔄 系统层加载新产物
 
 系统默认读取：
 
@@ -204,7 +210,7 @@ python -m model_training.evaluate \
 
 沿用默认目录时，重启后端即可自动预热默认 predictor。
 
-### 5.6 手动下载两个预训练基座
+### 5.6 📦 手动下载两个预训练基座
 
 训练前需要先把 `CVSS-BERT-Model/bert-classifier` 下的两个基座目录准备好，仓库默认不跟踪这些预训练权重文件。
 
@@ -215,7 +221,7 @@ python -m model_training.evaluate \
 
 建议做法是直接从 Hugging Face 下载对应模型文件后，解压或同步到上述目录中，确保训练脚本能够读取到本地基座模型路径。若目录为空，LoRA 训练和评估流程将无法正常启动。
 
-## 6. 常用 API
+## 6. 🌐 常用 API
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -229,7 +235,7 @@ python -m model_training.evaluate \
 | GET | `/api/training/jobs/current` | 当前训练任务状态 |
 | POST | `/api/training/jobs/{job_id}/stop` | 停止训练任务 |
 
-## 7. 常见问题（FAQ）
+## 7. 🧭 常见问题（FAQ）
 
 ### Q1. 启动时报 DATABASE_URL 未配置
 
@@ -254,7 +260,7 @@ python -m model_training.evaluate \
 
 本仓库默认 LoRA 路径可在 Windows 运行，且 `requirements.txt` 已对 Windows 条件排除 `bitsandbytes`。
 
-## 8. 参考文档
+## 8. 📚 参考文档
 
 - `CVSS-BERT-Model/docs/模型层训练说明.md`
 - `CVSS-BERT-System/docs/系统层运行说明.md`
