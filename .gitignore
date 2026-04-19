@@ -11,6 +11,9 @@
 CVSS-BERT-System/frontend/node_modules/
 CVSS-BERT-System/frontend/dist/
 
+# NVD dataset archives
+CVSS-BERT-Model/nvd-datasets/*.zip
+
 # Common runtime outputs
 *.log
 *.sqlite
