@@ -1,0 +1,250 @@
+# BERT-PEFT
+
+<div align="center">
+
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)
+![Vue](https://img.shields.io/badge/Vue-3-42B883?logo=vuedotjs&logoColor=white)
+![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?logo=mysql&logoColor=white)
+![LoRA](https://img.shields.io/badge/Training-LoRA-orange)
+
+面向漏洞描述文本的 CVSS 多任务预测系统  
+支持 数据处理、模型训练、在线推理、训练任务管理 的完整闭环。
+
+</div>
+
+---
+## 研究题目
+- 基于BERT的漏洞描述自动分类与严重性预测
+
+## 项目亮点
+
+- 双层架构：模型层（训练/评估）+ 系统层（服务/前端）解耦
+- 训练方案：LoRA 双基座融合（multilingual + cve 专项）
+- 工程化复现：从 NVD 拉取到重训上线均可按命令复现
+- 系统化运营：支持预测历史、训练状态与配置化管理
+
+## 目录导航
+
+- [1. 项目结构](#1-项目结构)
+- [2. 技术栈](#2-技术栈)
+- [3. 环境要求](#3-环境要求)
+- [4. 三分钟快速启动（推理演示）](#4-三分钟快速启动推理演示)
+- [5. 完整复现流程（从数据到重训）](#5-完整复现流程从数据到重训)
+- [6. 常用 API](#6-常用-api)
+- [7. 常见问题（FAQ）](#7-常见问题faq)
+- [8. 参考文档](#8-参考文档)
+
+## 1. 项目结构
+
+```text
+bs-bert-final/
+├─ requirements.txt
+├─ CVSS-BERT-Model/                   # 模型训练与数据处理
+│  ├─ configs/lora.yaml
+│  ├─ data_processing/
+│  ├─ model_training/
+│  ├─ nvd-datasets/
+│  └─ bert-classifier/profiles/lora/  # 默认 LoRA profile 产物目录
+└─ CVSS-BERT-System/                  # 系统服务
+   ├─ main.py                         # 后端启动入口
+   ├─ .env.example
+   ├─ sql/init_bert_logs.sql
+   ├─ app/
+   └─ frontend/
+```
+
+## 2. 技术栈
+
+| 层级 | 技术 |
+| --- | --- |
+| 模型训练 | PyTorch, Transformers, PEFT(LoRA), scikit-learn |
+| 数据处理 | pandas, NVD 2.0 JSON ZIP |
+| 后端服务 | FastAPI, SQLAlchemy, Pydantic, Uvicorn |
+| 前端界面 | Vue 3, Vite, Element Plus, ECharts |
+| 数据存储 | MySQL 8.0 |
+
+## 3. 环境要求
+
+- OS: Windows / Linux / macOS
+- Python: 3.10 或 3.11
+- Conda: 推荐使用独立环境 `cvss-bert-peft`
+- Node.js: 20.x（用于前端）
+- MySQL: 8.0
+
+在仓库根目录执行一次性安装：
+
+```bash
+conda create -n cvss-bert-peft python=3.10 -y
+conda activate cvss-bert-peft
+pip install -r requirements.txt
+conda install -n cvss-bert-peft -c conda-forge nodejs=20 -y
+```
+
+说明：
+
+- `requirements.txt` 已固定 `numpy==1.26.4`
+- Windows 平台条件排除了 `bitsandbytes`
+- 前端包通过 `npm` 安装
+
+## 4. 三分钟快速启动（推理演示）
+
+> 适用于“先跑起来看效果”：直接使用仓库已有 LoRA 产物。
+
+### Step 1. 配置系统环境变量
+
+```bash
+cd CVSS-BERT-System
+copy .env.example .env
+```
+
+至少确认以下键：
+
+- `DATABASE_URL=mysql+pymysql://username:password@127.0.0.1:3306/bert_system?charset=utf8mb4`
+- `DEFAULT_TRAINING_METHOD=lora`
+- `ENABLED_TRAINING_METHODS=lora`
+- `TRAINING_CONDA_ENV=cvss-bert-peft`
+- `NVD_DIR=../CVSS-BERT-Model/nvd-datasets`
+
+### Step 2. 初始化数据库
+
+```bash
+mysql -u root -p < CVSS-BERT-System/sql/init_bert_logs.sql
+```
+
+### Step 3. 启动后端
+
+```bash
+cd CVSS-BERT-System
+conda activate cvss-bert-peft
+python main.py
+```
+
+- 健康检查: http://127.0.0.1:8000/api/health
+- OpenAPI: http://127.0.0.1:8000/docs
+
+### Step 4. 启动前端
+
+新开一个终端：
+
+```bash
+cd CVSS-BERT-System/frontend
+npm install
+npm run dev
+```
+
+前端地址: http://127.0.0.1:5173
+
+### Step 5. 最小验证
+
+```bash
+curl http://127.0.0.1:8000/api/health
+curl http://127.0.0.1:8000/api/profiles
+curl -X POST http://127.0.0.1:8000/api/predict \
+  -H "Content-Type: application/json" \
+  -d "{\"description\":\"A remote attacker can execute arbitrary code due to input validation failure.\",\"training_method\":\"lora\"}"
+```
+
+## 5. 完整复现流程（从数据到重训）
+
+> 适用于“论文/实验复现”与“重新训练新模型”。
+
+### 5.1 下载 NVD 2.0 数据
+
+```bash
+cd CVSS-BERT-Model
+conda activate cvss-bert-peft
+python nvd-datasets/fetch_nvdcve_dataset.py --start-year 2015 --end-year 2025
+```
+
+默认输出目录：`CVSS-BERT-Model/nvd-datasets/`
+
+### 5.2 清洗数据并生成训练集 CSV
+
+```bash
+python data_processing/process_data.py \
+  --nvd-dir nvd-datasets \
+  --start-year 2015 \
+  --end-year 2025 \
+  --output data/nvd_cvss_data.csv
+```
+
+### 5.3 训练 LoRA 双基座融合模型
+
+```bash
+python -m model_training.train_model \
+  --config configs/lora.yaml \
+  --data-path data/nvd_cvss_data.csv \
+  --profile-dir bert-classifier/profiles/lora
+```
+
+关键产物：
+
+- `CVSS-BERT-Model/bert-classifier/profiles/lora/metadata.json`
+- `CVSS-BERT-Model/bert-classifier/profiles/lora/training_history.json`
+- `CVSS-BERT-Model/bert-classifier/profiles/lora/components/`
+
+### 5.4 评估模型
+
+```bash
+python -m model_training.evaluate \
+  --config configs/lora.yaml \
+  --profile-dir bert-classifier/profiles/lora \
+  --data-path data/nvd_cvss_data.csv
+```
+
+评估结果文件：`CVSS-BERT-Model/bert-classifier/profiles/lora/evaluation.json`
+
+### 5.5 系统层加载新产物
+
+系统默认读取：
+
+- `training_method = lora`
+- `profile_dir = CVSS-BERT-Model/bert-classifier/profiles/lora`
+
+沿用默认目录时，重启后端即可自动预热默认 predictor。
+
+## 6. 常用 API
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/health` | 服务健康状态 |
+| GET | `/api/profiles` | 可用训练方案与默认方案 |
+| POST | `/api/predict` | 漏洞描述推理 |
+| GET | `/api/profile-scores` | 训练指标总览 |
+| GET | `/api/training/datasets` | 训练数据列表 |
+| POST | `/api/training/datasets/process` | 处理选中数据包 |
+| POST | `/api/training/jobs` | 发起训练任务 |
+| GET | `/api/training/jobs/current` | 当前训练任务状态 |
+| POST | `/api/training/jobs/{job_id}/stop` | 停止训练任务 |
+
+## 7. 常见问题（FAQ）
+
+### Q1. 启动时报 DATABASE_URL 未配置
+
+检查 `CVSS-BERT-System/.env` 是否存在，并确认 `DATABASE_URL` 可连通 MySQL。
+
+### Q2. 前端无法访问后端
+
+- 确认后端在 `8000` 端口正常运行
+- 确认前端 Vite 代理为 `/api -> http://localhost:8000`
+- 打开 http://127.0.0.1:8000/docs 验证后端
+
+### Q3. 训练显存不足或训练速度慢
+
+优先调整 `CVSS-BERT-Model/configs/lora.yaml`：
+
+- `per_device_train_batch_size`
+- `gradient_accumulation_steps`
+- `max_length`
+- `num_train_epochs`
+
+### Q4. Windows 下量化依赖报错
+
+本仓库默认 LoRA 路径可在 Windows 运行，且 `requirements.txt` 已对 Windows 条件排除 `bitsandbytes`。
+
+## 8. 参考文档
+
+- `CVSS-BERT-Model/docs/模型层训练说明.md`
+- `CVSS-BERT-System/docs/系统层运行说明.md`
+- `CVSS-BERT-System/docs/系统层架构规范.md`
