@@ -3,7 +3,7 @@
     <article class="surface-card hero-card">
       <div>
         <p class="hero-card__eyebrow">System Posture</p>
-        <h3>CVSS-BERT 漏洞风险运营台</h3>
+        <h3>漏洞风险运营台</h3>
         <p>面向演示与生产调试的一体化界面，覆盖推理、评分、训练和历史追踪。</p>
       </div>
       <div class="hero-card__status">

@@ -2,7 +2,7 @@
   <div class="platform-shell">
     <aside class="platform-shell__sidebar">
       <div class="brand">
-        <span class="brand__badge">CVSS-BERT</span>
+        <span class="brand__badge"> BERT-PEFT </span>
         <h1>系统层控制台</h1>
         <p>Commercial Operations Console</p>
       </div>

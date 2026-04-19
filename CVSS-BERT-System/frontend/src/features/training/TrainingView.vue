@@ -1,35 +1,11 @@
 <template>
   <section class="training-page">
-    <article class="surface-card panel config-panel">
-      <header class="panel-head">
-        <h3>训练配置</h3>
-        <div class="panel-actions">
-          <el-button size="small" :loading="savingConfig" @click="saveConfig">保存</el-button>
-          <el-button size="small" :disabled="loadingConfig" @click="reloadConfig">重载</el-button>
-        </div>
-      </header>
-
-      <el-alert
-        v-if="errorMessage"
-        type="error"
-        :closable="false"
-        show-icon
-        :title="errorMessage"
-      />
-
-      <el-input
-        v-model="yamlText"
-        class="yaml-editor"
-        type="textarea"
-        :rows="22"
-        resize="vertical"
-        :disabled="loadingConfig"
-      />
-    </article>
-
     <article class="surface-card panel dataset-panel">
       <header class="panel-head">
-        <h3>训练数据</h3>
+        <div class="panel-head__title">
+          <span>Step 1</span>
+          <h3>数据处理</h3>
+        </div>
         <el-button size="small" :loading="processingDatasets" @click="processDatasets">生成 CSV</el-button>
       </header>
 
@@ -58,30 +34,144 @@
       <el-empty v-else description="暂无 CSV" :image-size="60" />
     </article>
 
+    <article class="surface-card panel config-panel">
+      <header class="panel-head">
+        <div class="panel-head__title">
+          <span>Step 2</span>
+          <h3>LoRA 训练参数调整</h3>
+        </div>
+        <div class="panel-actions">
+          <el-button size="small" :loading="savingConfig" @click="saveConfig">保存</el-button>
+          <el-button size="small" :disabled="loadingConfig" @click="reloadConfig">重载</el-button>
+        </div>
+      </header>
+
+      <el-alert
+        v-if="errorMessage"
+        type="error"
+        :closable="false"
+        show-icon
+        :title="errorMessage"
+      />
+
+      <el-input
+        v-model="yamlText"
+        class="yaml-editor"
+        type="textarea"
+        :rows="22"
+        resize="vertical"
+        :disabled="loadingConfig"
+      />
+    </article>
+
     <article class="surface-card panel progress-panel">
       <header class="panel-head">
-        <h3>训练任务</h3>
+        <div class="panel-head__title">
+          <span>Step 3</span>
+          <h3>训练任务执行</h3>
+        </div>
         <el-tag :type="trainingRunning ? 'warning' : 'info'">{{ jobStatusText }}</el-tag>
       </header>
 
       <div class="job-grid">
         <article>
-          <span>阶段</span>
+          <span>当前阶段</span>
           <strong>{{ activeJob?.stage_label || '待启动' }}</strong>
-        </article>
-        <article>
-          <span>当前轮次</span>
-          <strong>{{ activeJob?.current_epoch || 0 }}/{{ activeJob?.total_epochs || 0 }}</strong>
         </article>
         <article>
           <span>总进度</span>
           <strong>{{ progressPercent }}%</strong>
         </article>
+        <article>
+          <span>步骤进度</span>
+          <strong>{{ stepProgressText }}</strong>
+        </article>
+        <article>
+          <span>轮次进度</span>
+          <strong>{{ epochProgressText }}</strong>
+        </article>
+        <article>
+          <span>训练耗时</span>
+          <strong>{{ elapsedText }}</strong>
+        </article>
+        <article>
+          <span>训练速度</span>
+          <strong>{{ speedText }}</strong>
+        </article>
       </div>
 
       <el-progress :percentage="progressPercent" :status="progressStatus" :stroke-width="12" />
 
+      <div class="job-stage-flow">
+        <article
+          v-for="(item, index) in stageRows"
+          :key="item.key"
+          :class="['job-stage-flow__item', `job-stage-flow__item--${item.status}`]"
+        >
+          <div class="job-stage-flow__axis">
+            <span class="job-stage-flow__dot">
+              <span v-if="item.status === 'done'" class="job-stage-flow__check">✓</span>
+            </span>
+            <span v-if="index < stageRows.length - 1" class="job-stage-flow__line"></span>
+          </div>
+
+          <div class="job-stage-flow__content">
+            <div class="job-stage-flow__content-head">
+              <strong>{{ item.label }}</strong>
+              <el-tag size="small" effect="light" :type="stageStatusTagType(item.status)">
+                {{ stageStatusLabel(item.status) }}
+              </el-tag>
+            </div>
+            <span>{{ item.hint }}</span>
+          </div>
+        </article>
+      </div>
+
       <p class="job-message">{{ activeJob?.message || '准备启动训练任务。' }}</p>
+
+      <div class="job-extra-grid">
+        <article class="job-extra-card">
+          <span>最新 Loss</span>
+          <strong>{{ latestLossText }}</strong>
+        </article>
+        <article class="job-extra-card">
+          <span>最佳分数</span>
+          <strong>{{ bestScoreText }}</strong>
+        </article>
+        <article class="job-extra-card">
+          <span>开始时间</span>
+          <strong>{{ startedAtText }}</strong>
+        </article>
+        <article class="job-extra-card">
+          <span>结束时间</span>
+          <strong>{{ finishedAtText }}</strong>
+        </article>
+      </div>
+
+      <div class="job-metrics" v-if="metricRows.length">
+        <h4>训练指标</h4>
+        <div class="job-metrics__grid">
+          <article v-for="item in metricRows" :key="item.key" class="job-metrics__item">
+            <span>{{ item.key }}</span>
+            <strong>{{ item.value }}</strong>
+          </article>
+        </div>
+      </div>
+
+      <div class="job-paths" v-if="activeJob">
+        <article>
+          <span>数据路径</span>
+          <strong>{{ shortPath(activeJob.data_path) }}</strong>
+        </article>
+        <article>
+          <span>配置路径</span>
+          <strong>{{ shortPath(activeJob.config_path) }}</strong>
+        </article>
+        <article>
+          <span>模型产物目录</span>
+          <strong>{{ shortPath(activeJob.profile_dir) }}</strong>
+        </article>
+      </div>
 
       <div class="job-actions">
         <el-button v-if="trainingRunning" type="danger" :loading="activeJob?.status === 'stopping'" @click="stopJob">
@@ -125,6 +215,16 @@ const zipDatasets = computed(() => datasets.value.filter((item) => item.kind ===
 const csvDatasets = computed(() => datasets.value.filter((item) => item.kind === 'csv'))
 
 const canStartJob = computed(() => selectedDatasetFiles.value.length > 0 || Boolean(currentCsvPath.value))
+
+const stageFlow = [
+  { key: 'prepare', label: '数据准备', hint: '校验数据并准备运行目录' },
+  { key: 'load_config', label: '配置加载', hint: '读取 LoRA 训练配置' },
+  { key: 'split_data', label: '数据切分', hint: '构造训练与验证集' },
+  { key: 'initialize', label: '模型初始化', hint: '初始化模型、优化器与调度器' },
+  { key: 'train', label: '模型训练', hint: '执行多轮训练并记录指标' },
+  { key: 'evaluate', label: '模型评估', hint: '评估验证集表现' },
+  { key: 'complete', label: '训练完成', hint: '保存最佳模型与产物信息' }
+] as const
 
 const progressPercent = computed(() => {
   if (!activeJob.value) {
@@ -172,6 +272,149 @@ const jobStatusText = computed(() => {
   }
   return activeJob.value.status
 })
+
+const stageIndex = computed(() => {
+  const current = activeJob.value?.stage || ''
+  const foundIndex = stageFlow.findIndex((item) => item.key === current)
+  if (foundIndex >= 0) {
+    return foundIndex
+  }
+
+  if (current === 'stopping') {
+    return stageFlow.findIndex((item) => item.key === 'train')
+  }
+
+  if (current === 'stopped' || current === 'error') {
+    return 0
+  }
+
+  return -1
+})
+
+const stageRows = computed(() => {
+  return stageFlow.map((item, index) => {
+    const status = stageIndex.value > index
+      ? 'done'
+      : stageIndex.value === index
+        ? 'current'
+        : 'pending'
+
+    return {
+      ...item,
+      status
+    }
+  })
+})
+
+function stageStatusLabel(status: string) {
+  if (status === 'done') {
+    return '已完成'
+  }
+  if (status === 'current') {
+    return '进行中'
+  }
+  return '待执行'
+}
+
+function stageStatusTagType(status: string): 'success' | 'primary' | 'info' {
+  if (status === 'done') {
+    return 'success'
+  }
+  if (status === 'current') {
+    return 'primary'
+  }
+  return 'info'
+}
+
+const stepProgressText = computed(() => {
+  if (!activeJob.value) {
+    return '0/0'
+  }
+  return `${activeJob.value.current_step}/${activeJob.value.total_steps}`
+})
+
+const epochProgressText = computed(() => {
+  if (!activeJob.value) {
+    return '0/0'
+  }
+  return `${activeJob.value.current_epoch}/${activeJob.value.total_epochs}`
+})
+
+const elapsedText = computed(() => formatDuration(activeJob.value?.elapsed_seconds))
+
+const speedText = computed(() => {
+  if (!activeJob.value) {
+    return '-'
+  }
+
+  const stepSpeed = activeJob.value.speed_steps_per_second
+  const epochSpeed = activeJob.value.speed_epochs_per_second
+
+  if (typeof stepSpeed === 'number' && stepSpeed > 0) {
+    return `${stepSpeed.toFixed(2)} step/s`
+  }
+
+  if (typeof epochSpeed === 'number' && epochSpeed > 0) {
+    return `${epochSpeed.toFixed(2)} epoch/s`
+  }
+
+  return '-'
+})
+
+const latestLossText = computed(() => {
+  const value = activeJob.value?.latest_loss
+  if (typeof value === 'number') {
+    return value.toFixed(6)
+  }
+  return '-'
+})
+
+const bestScoreText = computed(() => {
+  const value = activeJob.value?.best_score
+  if (typeof value === 'number') {
+    return value.toFixed(6)
+  }
+  return '-'
+})
+
+const startedAtText = computed(() => formatDateTime(activeJob.value?.started_at))
+const finishedAtText = computed(() => formatDateTime(activeJob.value?.finished_at))
+
+const metricRows = computed(() => {
+  const metrics = activeJob.value?.metrics || {}
+  return Object.entries(metrics)
+    .filter(([, value]) => ['number', 'string', 'boolean'].includes(typeof value))
+    .slice(0, 8)
+    .map(([key, value]) => ({
+      key,
+      value: String(value)
+    }))
+})
+
+function formatDuration(rawSeconds?: number | null) {
+  if (typeof rawSeconds !== 'number' || Number.isNaN(rawSeconds) || rawSeconds < 0) {
+    return '00:00:00'
+  }
+
+  const total = Math.floor(rawSeconds)
+  const hour = Math.floor(total / 3600)
+  const minute = Math.floor((total % 3600) / 60)
+  const second = total % 60
+  return [hour, minute, second].map((item) => String(item).padStart(2, '0')).join(':')
+}
+
+function formatDateTime(raw?: string | null) {
+  if (!raw) {
+    return '-'
+  }
+
+  const date = new Date(raw)
+  if (Number.isNaN(date.getTime())) {
+    return '-'
+  }
+
+  return date.toLocaleString('zh-CN', { hour12: false })
+}
 
 function syncSelectedDatasets() {
   selectedDatasetFiles.value = zipDatasets.value.filter((item) => item.selected).map((item) => item.name)
@@ -348,8 +591,7 @@ onUnmounted(() => {
 <style scoped>
 .training-page {
   display: grid;
-  grid-template-columns: minmax(0, 1.22fr) minmax(340px, 0.78fr);
-  grid-template-rows: auto auto;
+  grid-template-columns: 1fr;
   gap: 12px;
 }
 
@@ -357,10 +599,6 @@ onUnmounted(() => {
   display: grid;
   gap: 12px;
   padding: 16px;
-}
-
-.config-panel {
-  grid-row: 1 / span 2;
 }
 
 .panel-head {
@@ -374,6 +612,18 @@ onUnmounted(() => {
   margin: 0;
   color: var(--text-strong);
   font-size: 18px;
+}
+
+.panel-head__title {
+  display: grid;
+  gap: 2px;
+}
+
+.panel-head__title span {
+  color: var(--text-muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .panel-actions {
@@ -476,23 +726,219 @@ onUnmounted(() => {
   font-size: 13px;
 }
 
+.job-stage-flow {
+  display: grid;
+  gap: 8px;
+}
+
+.job-stage-flow__item {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.job-stage-flow__axis {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+
+.job-stage-flow__dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid rgba(92, 122, 144, 0.5);
+  background: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.job-stage-flow__line {
+  width: 2px;
+  min-height: 34px;
+  border-radius: 999px;
+  background: rgba(92, 122, 144, 0.35);
+}
+
+.job-stage-flow__check {
+  line-height: 1;
+}
+
+.job-stage-flow__content {
+  border-radius: 10px;
+  border: 1px solid var(--line-soft);
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.72);
+  display: grid;
+  gap: 6px;
+}
+
+.job-stage-flow__content-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.job-stage-flow__content strong {
+  color: var(--text-strong);
+  font-size: 12px;
+}
+
+.job-stage-flow__content span {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.job-stage-flow__item--done {
+}
+
+.job-stage-flow__item--done .job-stage-flow__dot {
+  border-color: rgba(11, 132, 99, 0.85);
+  background: rgba(11, 132, 99, 0.9);
+}
+
+.job-stage-flow__item--done .job-stage-flow__line {
+  background: rgba(11, 132, 99, 0.38);
+}
+
+.job-stage-flow__item--done .job-stage-flow__content {
+  border-color: rgba(11, 132, 99, 0.35);
+  background: rgba(11, 132, 99, 0.08);
+}
+
+.job-stage-flow__item--current {
+}
+
+.job-stage-flow__item--current .job-stage-flow__dot {
+  border-color: rgba(29, 129, 191, 0.88);
+  box-shadow: 0 0 0 4px rgba(29, 129, 191, 0.16);
+}
+
+.job-stage-flow__item--current .job-stage-flow__content {
+  border-color: rgba(29, 129, 191, 0.42);
+  background: rgba(29, 129, 191, 0.12);
+}
+
+.job-extra-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.job-extra-card {
+  border-radius: 10px;
+  border: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.72);
+  padding: 10px;
+  display: grid;
+  gap: 4px;
+}
+
+.job-extra-card span {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.job-extra-card strong {
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.job-metrics {
+  display: grid;
+  gap: 8px;
+}
+
+.job-metrics h4 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 14px;
+}
+
+.job-metrics__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.job-metrics__item {
+  border-radius: 10px;
+  border: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.72);
+  padding: 8px;
+  display: grid;
+  gap: 2px;
+}
+
+.job-metrics__item span {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.job-metrics__item strong {
+  color: var(--text-strong);
+  font-size: 12px;
+  word-break: break-word;
+}
+
+.job-paths {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.job-paths article {
+  border-radius: 10px;
+  border: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.72);
+  padding: 8px;
+  display: grid;
+  gap: 4px;
+}
+
+.job-paths span {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.job-paths strong {
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .job-actions {
   display: flex;
   justify-content: flex-end;
 }
 
-@media (max-width: 1180px) {
-  .training-page {
+@media (max-width: 760px) {
+  .job-grid {
     grid-template-columns: 1fr;
   }
 
-  .config-panel {
-    grid-row: auto;
+  .job-stage-flow {
+    gap: 10px;
   }
-}
 
-@media (max-width: 760px) {
-  .job-grid {
+  .job-extra-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .job-metrics__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .job-paths {
     grid-template-columns: 1fr;
   }
 }

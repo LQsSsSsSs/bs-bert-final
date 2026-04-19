@@ -5,28 +5,29 @@ cve_model_name_or_path: bert-classifier/bert-base-uncased-cve
 seed: 42
 validation_split: 0.1
 max_length: 128
-num_train_epochs: 3
+num_train_epochs: 8
 early_stopping_enabled: true
-early_stopping_patience: 2
+early_stopping_patience: 3
 early_stopping_min_delta: 0.001
-per_device_train_batch_size: 24
+per_device_train_batch_size: 20
 per_device_eval_batch_size: 64
 gradient_accumulation_steps: 2
-learning_rate: 0.00012
+learning_rate: 0.00008
+head_lr_multiplier: 1.8
 weight_decay: 0.01
 warmup_ratio: 0.05
 max_grad_norm: 1.0
 fp16: true
 gradient_checkpointing: true
-dropout: 0.08
+dropout: 0.1
 target_modules:
 - query
 - key
 - value
 - dense
-lora_r: 12
-lora_alpha: 24
-lora_dropout: 0.03
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.05
 task_loss_weights:
   AV: 1.0
   AC: 1.0
@@ -36,11 +37,25 @@ task_loss_weights:
   C: 1.0
   I: 1.0
   A: 1.0
-  CWE: 1.8
+  CWE: 2.2
 task_focal_gammas:
-  CWE: 1.5
+  CWE: 2.0
+task_label_smoothing:
+  CWE: 0.03
 enable_cwe_resampling: true
-cwe_resampling_alpha: 0.5
+cwe_resampling_alpha: 0.75
+auto_cwe_class_weights: true
+cwe_auto_class_weight_beta: 0.9995
+cwe_auto_class_weight_power: 0.8
+selection_metric: cwe_f1
+cwe_label_adaptation:
+  enabled: true
+  min_samples_per_class: 25
+  top_k_classes: 220
+  other_label: CWE-OTHER
+  preserve_labels:
+  - CWE-UNKNOWN
+  - CWE-OTHER
 preprocessing:
   enabled: false
   artifact_dir: data/preprocessed

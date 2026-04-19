@@ -25,7 +25,7 @@ const router = createRouter({
       name: 'predict',
       component: PredictView,
       meta: {
-        title: '漏洞文本预测'
+        title: '漏洞预测'
       }
     },
     {
@@ -33,7 +33,7 @@ const router = createRouter({
       name: 'model-score',
       component: ModelScoreView,
       meta: {
-        title: '模型评分与轮次'
+        title: '模型评分'
       }
     },
     {
@@ -41,7 +41,7 @@ const router = createRouter({
       name: 'training',
       component: TrainingView,
       meta: {
-        title: '训练编排与监控'
+        title: '模型训练'
       }
     },
     {
@@ -49,7 +49,7 @@ const router = createRouter({
       name: 'history',
       component: HistoryView,
       meta: {
-        title: '历史记录与统计'
+        title: '历史记录'
       }
     }
   ]

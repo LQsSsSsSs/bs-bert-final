@@ -32,8 +32,6 @@
           </article>
         </div>
 
-        <p class="summary-text">{{ loraItem.summary }}</p>
-
         <div class="metric-explanation" v-if="metricExplainRows.length">
           <article class="metric-explanation__item" v-for="row in metricExplainRows" :key="row.key">
             <strong>{{ row.label }}</strong>
