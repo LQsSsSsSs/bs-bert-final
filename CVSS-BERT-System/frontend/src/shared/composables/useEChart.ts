@@ -1,10 +1,11 @@
-import { onMounted, onUnmounted, ref, type Ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import * as echarts from 'echarts'
 import type { ECharts, EChartsOption } from 'echarts'
 
 export type EChartHandle = {
   chartRef: Ref<HTMLDivElement | null>
   setOptions: (options: EChartsOption) => void
+  clear: () => void
   resize: () => void
 }
 
@@ -15,12 +16,18 @@ export function useEChart(): EChartHandle {
   let resizeObserver: ResizeObserver | null = null
 
   function ensureInstance() {
-    if (!chartRef.value) {
+    const el = chartRef.value
+    if (!el) {
       return null
     }
 
+    if (chartInstance && chartInstance.getDom() !== el) {
+      chartInstance.dispose()
+      chartInstance = null
+    }
+
     if (!chartInstance) {
-      chartInstance = echarts.init(chartRef.value)
+      chartInstance = echarts.init(el)
     }
 
     return chartInstance
@@ -28,7 +35,19 @@ export function useEChart(): EChartHandle {
 
   function setOptions(options: EChartsOption) {
     const chart = ensureInstance()
-    chart?.setOption(options, true)
+    if (!chart) {
+      return
+    }
+    chart.setOption(options, true)
+    void nextTick(() => {
+      requestAnimationFrame(() => {
+        chart.resize()
+      })
+    })
+  }
+
+  function clear() {
+    chartInstance?.clear()
   }
 
   function resize() {
@@ -37,17 +56,30 @@ export function useEChart(): EChartHandle {
 
   onMounted(() => {
     window.addEventListener('resize', resize)
-
-    if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(() => {
-        resize()
-      })
-
-      if (chartRef.value) {
-        resizeObserver.observe(chartRef.value)
-      }
-    }
   })
+
+  watch(
+    chartRef,
+    (el, prev) => {
+      if (typeof ResizeObserver === 'undefined') {
+        return
+      }
+
+      if (!resizeObserver) {
+        resizeObserver = new ResizeObserver(() => {
+          resize()
+        })
+      }
+
+      if (prev) {
+        resizeObserver.unobserve(prev)
+      }
+      if (el) {
+        resizeObserver.observe(el)
+      }
+    },
+    { immediate: true }
+  )
 
   onUnmounted(() => {
     window.removeEventListener('resize', resize)
@@ -60,6 +92,7 @@ export function useEChart(): EChartHandle {
   return {
     chartRef,
     setOptions,
+    clear,
     resize
   }
 }
