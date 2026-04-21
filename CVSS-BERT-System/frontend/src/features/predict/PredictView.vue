@@ -25,9 +25,9 @@
             v-model="description"
             type="textarea"
             :rows="6"
-            maxlength="500"
+            maxlength="4000"
             show-word-limit
-            placeholder="输入 CVE 描述、漏洞复现信息或审计结论（最多 500 字）"
+            placeholder="输入 CVE 描述、漏洞复现信息或审计结论（最多 4000 字）"
           />
         </el-form-item>
 
@@ -45,7 +45,7 @@
           </div>
 
           <p class="format-suggest__hint">
-            建议控制在 80 - 300 字
+            建议控制在 80 - 800 字，支持更完整的漏洞上下文
           </p>
         </section>
 
@@ -103,6 +103,14 @@
           </div>
 
           <p class="summary-text">{{ resultSummary }}</p>
+
+          <div v-if="analysisSignals.length" class="analysis-grid">
+            <article v-for="signal in analysisSignals" :key="signal.label" class="analysis-item">
+              <span>{{ signal.label }}</span>
+              <strong>{{ signal.value }}</strong>
+              <p>{{ signal.hint }}</p>
+            </article>
+          </div>
         </section>
 
         <section class="surface-block visual-block" v-if="cvssRows.length">
@@ -185,6 +193,12 @@ type CweCandidateRow = {
   description: string | null
   url: string | null
   isPrimary: boolean
+}
+
+type AnalysisSignal = {
+  label: string
+  value: string
+  hint: string
 }
 
 const cvssMetricOrder = [
@@ -326,6 +340,62 @@ const resultSummary = computed(() => {
   const severity = normalizeSeverity(result.value.severity)
   const cwe = primaryCwe.value?.id || 'UNKNOWN'
   return `当前漏洞样本被判定为 ${severity} 风险等级，最相似 CWE 为 ${cwe}，建议结合 CVSS 子指标做进一步处置。`
+})
+
+const analysisSignals = computed<AnalysisSignal[]>(() => {
+  const debug = result.value?.cwe_debug
+  if (!debug || typeof debug !== 'object') {
+    return []
+  }
+
+  const debugMap = debug as Record<string, unknown>
+  const quality = typeof debugMap.text_quality === 'object' && debugMap.text_quality !== null
+    ? debugMap.text_quality as Record<string, unknown>
+    : {}
+  const candidateInfo = typeof debugMap.candidates === 'object' && debugMap.candidates !== null
+    ? debugMap.candidates as Record<string, unknown>
+    : {}
+  const reasons = Array.isArray(debugMap.low_text_quality_reasons)
+    ? debugMap.low_text_quality_reasons.map((item) => String(item)).filter(Boolean)
+    : []
+
+  return [
+    {
+      label: '分析模式',
+      value: String(debugMap.analysis_mode || 'profile-single'),
+      hint: '直接读取训练产物进行推理'
+    },
+    {
+      label: '接受分数',
+      value: formatMetric(typeof debugMap.acceptance_score === 'number' ? debugMap.acceptance_score : null, 3),
+      hint: '融合置信度、边际、检索和支持度'
+    },
+    {
+      label: '文本长度',
+      value: `${Math.round(Number(quality.text_length || 0))} 字符`,
+      hint: '输入描述的原始长度'
+    },
+    {
+      label: '词元数量',
+      value: `${Math.round(Number(quality.token_count || 0))} 个`,
+      hint: '参与语义判断的有效词元'
+    },
+    {
+      label: '字母占比',
+      value: toPercent(Number(quality.alpha_ratio || 0), 1),
+      hint: '用于判断文本是否足够像自然语言'
+    },
+    {
+      label: '候选数',
+      value: `${Math.round(Number(candidateInfo.candidate_count || 0))} 个`,
+      hint: '融合前的 CWE 候选规模'
+    },
+    {
+      label: '质量提醒',
+      value: reasons.length ? reasons.join(' / ') : '无',
+      hint: '过短、噪声过高时会降低可信度'
+    }
+  ]
 })
 
 function renderRadarChart() {
@@ -746,6 +816,40 @@ watch(
   line-height: 1.6;
 }
 
+.analysis-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.analysis-item {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.84);
+}
+
+.analysis-item span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.analysis-item strong {
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.analysis-item p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .visual-block {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -834,6 +938,10 @@ watch(
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+
+  .analysis-grid {
+    grid-template-columns: 1fr;
+  }
   .visual-block {
     grid-template-columns: 1fr;
   }
