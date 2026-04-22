@@ -6,23 +6,21 @@
           <span>Step 1</span>
           <h3>数据处理</h3>
         </div>
-        <el-button size="small" :loading="processingDatasets" @click="processDatasets">生成 CSV</el-button>
+        <el-button size="small" :loading="processingDatasets" @click="processDatasets">数据处理</el-button>
       </header>
 
-      <div class="dataset-summary">
-        <span>当前 CSV</span>
-        <strong>{{ currentCsvPath ? shortPath(currentCsvPath) : '未生成' }}</strong>
+      <div class="dataset-help">
+        <h4>使用说明</h4>
+        <ul>
+          <li>系统会自动扫描 <code>CVSS-BERT-Model/nvd-datasets</code> 目录下的全部 .zip 数据集。</li>
+          <li>每次点击“数据处理”按钮都会使用当前全部原始数据重新生成训练集，存放在 <code>CVSS-BERT-Model/data</code> 文件夹中。</li>
+          <li>完成后可在 Step 3 直接启动训练任务。</li>
+        </ul>
       </div>
 
-      <el-checkbox-group v-model="selectedDatasetFiles" class="dataset-checks">
-        <el-checkbox v-for="item in zipDatasets" :key="item.name" :label="item.name">
-          {{ item.name }}
-        </el-checkbox>
-      </el-checkbox-group>
-
-      <div class="dataset-actions">
-        <el-button text @click="selectAllDatasets">全选</el-button>
-        <el-button text @click="clearAllDatasets">清空</el-button>
+      <div class="dataset-source-info">
+        <span>原始数据包数量</span>
+        <strong>{{ zipDatasets.length }}</strong>
       </div>
 
       <div class="dataset-list" v-if="csvDatasets.length">
@@ -204,7 +202,6 @@ const loadingConfig = shallowRef(false)
 const savingConfig = shallowRef(false)
 const processingDatasets = shallowRef(false)
 const datasets = ref<TrainingDatasetItem[]>([])
-const selectedDatasetFiles = ref<string[]>([])
 const currentCsvPath = shallowRef<string | null>(null)
 const errorMessage = shallowRef<string | null>(null)
 const activeJob = ref<TrainingJobStatusResponse | null>(null)
@@ -214,7 +211,7 @@ let pollTimer: number | null = null
 const zipDatasets = computed(() => datasets.value.filter((item) => item.kind === 'zip'))
 const csvDatasets = computed(() => datasets.value.filter((item) => item.kind === 'csv'))
 
-const canStartJob = computed(() => selectedDatasetFiles.value.length > 0 || Boolean(currentCsvPath.value))
+const canStartJob = computed(() => Boolean(currentCsvPath.value))
 
 const stageFlow = [
   { key: 'prepare', label: '数据准备', hint: '校验数据并准备运行目录' },
@@ -416,18 +413,6 @@ function formatDateTime(raw?: string | null) {
   return date.toLocaleString('zh-CN', { hour12: false })
 }
 
-function syncSelectedDatasets() {
-  selectedDatasetFiles.value = zipDatasets.value.filter((item) => item.selected).map((item) => item.name)
-}
-
-function selectAllDatasets() {
-  selectedDatasetFiles.value = zipDatasets.value.map((item) => item.name)
-}
-
-function clearAllDatasets() {
-  selectedDatasetFiles.value = []
-}
-
 async function loadConfig() {
   loadingConfig.value = true
   errorMessage.value = null
@@ -447,7 +432,6 @@ async function loadDatasets() {
     const response = await getTrainingDatasets()
     datasets.value = response.items
     currentCsvPath.value = response.current_csv_path
-    syncSelectedDatasets()
   } catch (error: unknown) {
     errorMessage.value = error instanceof Error ? error.message : '读取训练数据失败。'
   }
@@ -469,19 +453,13 @@ async function loadCurrentJob() {
 }
 
 async function processDatasets() {
-  if (!selectedDatasetFiles.value.length) {
-    errorMessage.value = '请先选择至少一个 zip 数据集。'
-    return
-  }
-
   processingDatasets.value = true
   errorMessage.value = null
 
   try {
-    const response = await processTrainingDatasets({ dataset_files: selectedDatasetFiles.value })
+    const response = await processTrainingDatasets({})
     datasets.value = response.items
     currentCsvPath.value = response.current_csv_path
-    syncSelectedDatasets()
   } catch (error: unknown) {
     errorMessage.value = error instanceof Error ? error.message : '生成 CSV 失败。'
   } finally {
@@ -509,7 +487,7 @@ async function reloadConfig() {
 
 async function startJob() {
   if (!canStartJob.value) {
-    errorMessage.value = '请选择数据集或先生成 CSV。'
+    errorMessage.value = '请先在 Step 1 点击“生成 CSV”。'
     return
   }
 
@@ -518,14 +496,14 @@ async function startJob() {
   try {
     const response = await startTrainingJob({
       scheme,
-      dataset_files: selectedDatasetFiles.value
+      dataset_files: []
     })
 
     trainingRunning.value = true
     activeJob.value = {
       job_id: response.job_id,
       scheme,
-      dataset_files: selectedDatasetFiles.value,
+      dataset_files: [],
       status: 'running',
       stage: 'prepare',
       stage_label: '准备中',
@@ -654,17 +632,53 @@ onUnmounted(() => {
   font-size: 13px;
 }
 
-.dataset-checks {
+.dataset-help {
   display: grid;
-  gap: 8px;
-  max-height: 184px;
-  overflow: auto;
-  padding-right: 6px;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.74);
 }
 
-.dataset-actions {
+.dataset-help h4 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.dataset-help ul {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--text-main);
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.dataset-help code {
+  font-size: 12px;
+}
+
+.dataset-source-info {
   display: flex;
+  justify-content: space-between;
+  align-items: center;
   gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px dashed var(--line-soft);
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.dataset-source-info span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.dataset-source-info strong {
+  color: var(--text-strong);
+  font-size: 14px;
 }
 
 .dataset-list {
@@ -796,9 +810,6 @@ onUnmounted(() => {
   line-height: 1.45;
 }
 
-.job-stage-flow__item--done {
-}
-
 .job-stage-flow__item--done .job-stage-flow__dot {
   border-color: rgba(11, 132, 99, 0.85);
   background: rgba(11, 132, 99, 0.9);
@@ -811,9 +822,6 @@ onUnmounted(() => {
 .job-stage-flow__item--done .job-stage-flow__content {
   border-color: rgba(11, 132, 99, 0.35);
   background: rgba(11, 132, 99, 0.08);
-}
-
-.job-stage-flow__item--current {
 }
 
 .job-stage-flow__item--current .job-stage-flow__dot {

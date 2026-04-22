@@ -46,7 +46,7 @@ export type TrainingDatasetListResponse = {
 }
 
 export type TrainingDatasetProcessRequest = {
-  dataset_files: string[]
+  dataset_files?: string[]
 }
 
 export type TrainingDatasetProcessResponse = {
