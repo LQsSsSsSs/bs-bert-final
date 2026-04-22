@@ -29,6 +29,7 @@
 - ⚙️ 训练方案：LoRA 双基座融合（multilingual + cve 专项）
 - 🚀 工程化复现：从 NVD 拉取到重训上线均可按命令复现
 - 📊 系统化运营：支持预测历史、训练状态与配置化管理
+- 🛡️ 预测稳健性：低质量/异常文本优先回退 `CWE-OTHER`，降低误命中具体 CWE
 
 ## 🗂️ 目录导航
 
@@ -38,8 +39,9 @@
 - [4. 三分钟快速启动（推理演示）](#4-三分钟快速启动推理演示)
 - [5. 完整复现流程（从数据到重训）](#5-完整复现流程从数据到重训)
 - [6. 常用 API](#6-常用-api)
-- [7. 常见问题（FAQ）](#7-常见问题faq)
-- [8. 参考文档](#8-参考文档)
+- [7. 预测稳健性与回退策略](#7-预测稳健性与回退策略)
+- [8. 常见问题（FAQ）](#8-常见问题faq)
+- [9. 参考文档](#9-参考文档)
 
 ## 1. 📁 项目结构
 
@@ -112,6 +114,15 @@ copy .env.example .env
 - `TRAINING_CONDA_ENV=cvss-bert-peft`
 - `NVD_DIR=../CVSS-BERT-Model/nvd-datasets`
 
+与 CWE 预测稳健性相关的关键参数（建议先用默认值）：
+
+- `CWE_MIN_TEXT_TOKENS=8`
+- `CWE_MIN_ALPHA_RATIO=0.35`
+- `CWE_MIN_UNIQUE_TOKEN_RATIO=0.45`
+- `CWE_MIN_CLASSIFIER_SCORE=0.18`
+- `CWE_MIN_RETRIEVAL_SIMILARITY=0.10`
+- `CWE_MIN_ACCEPTANCE_SCORE=0.33`
+
 ### Step 2. 🗃️ 初始化数据库
 
 ```bash
@@ -149,6 +160,11 @@ curl http://127.0.0.1:8000/api/profiles
 curl -X POST http://127.0.0.1:8000/api/predict \
   -H "Content-Type: application/json" \
   -d "{\"description\":\"A remote attacker can execute arbitrary code due to input validation failure.\",\"training_method\":\"lora\"}"
+
+# 异常/噪声文本验证（预期更容易回退为 CWE-OTHER）
+curl -X POST http://127.0.0.1:8000/api/predict \
+  -H "Content-Type: application/json" \
+  -d "{\"description\":\"@@@### 12345 qqqq zzzz lorem ipsum ???\",\"training_method\":\"lora\"}"
 ```
 
 ## 5. 🧬 完整复现流程（从数据到重训）
@@ -235,7 +251,42 @@ python -m model_training.evaluate \
 | GET | `/api/training/jobs/current` | 当前训练任务状态 |
 | POST | `/api/training/jobs/{job_id}/stop` | 停止训练任务 |
 
-## 7. 🧭 常见问题（FAQ）
+`/api/predict` 返回中与 CWE 相关的关键字段：
+
+- `cwe.label`: 当前主预测 CWE（低置信度时可能回退为 `CWE-OTHER`）
+- `cwe_top3`: 候选 CWE 列表
+- `cwe_debug`: 调试信息（接受分数、文本质量门控、是否 rejected）
+
+建议：生产环境默认保留 `cwe_debug`，便于排查“为何回退 OTHER”或“为何命中具体类”。
+
+## 7. 🛡️ 预测稳健性与回退策略
+
+系统层预测使用“分类器 + 检索 + 支持度 + 文本质量”联合门控，避免异常文本被误判为具体 CWE。
+
+### 7.1 回退机制
+
+当样本触发以下任意条件时，主标签将回退为 `CWE-OTHER`：
+
+- 文本质量不足（如 token 过少）
+- 综合接受分数低于阈值
+- 分类与检索信号都偏弱
+
+### 7.2 默认门槛（来自 `CVSS-BERT-System/.env.example`）
+
+- `CWE_MIN_TEXT_TOKENS=8`
+- `CWE_MIN_ALPHA_RATIO=0.35`
+- `CWE_MIN_UNIQUE_TOKEN_RATIO=0.45`
+- `CWE_MIN_CLASSIFIER_SCORE=0.18`
+- `CWE_MIN_RETRIEVAL_SIMILARITY=0.10`
+- `CWE_MIN_ACCEPTANCE_SCORE=0.33`
+
+### 7.3 调参建议
+
+- 想减少误命中：优先提高 `CWE_MIN_TEXT_TOKENS` 或 `CWE_MIN_ACCEPTANCE_SCORE`
+- 想减少过度回退：适度降低 `CWE_MIN_TEXT_TOKENS`，并观察 `cwe_debug.rejected` 占比
+- 每次调参后，至少使用“正常漏洞描述 + 噪声文本 + 极短文本”三类样本做回归
+
+## 8. 🧭 常见问题（FAQ）
 
 ### Q1. 启动时报 DATABASE_URL 未配置
 
@@ -260,7 +311,7 @@ python -m model_training.evaluate \
 
 本仓库默认 LoRA 路径可在 Windows 运行，且 `requirements.txt` 已对 Windows 条件排除 `bitsandbytes`。
 
-## 8. 📚 参考文档
+## 9. 📚 参考文档
 
 - `CVSS-BERT-Model/docs/模型层训练说明.md`
 - `CVSS-BERT-System/docs/系统层运行说明.md`

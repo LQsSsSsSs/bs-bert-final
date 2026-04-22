@@ -19,10 +19,6 @@
       <template v-else-if="loraItem">
         <div class="chip-row">
           <el-tag type="success" effect="light">方案 {{ loraItem.scheme.toUpperCase() }}</el-tag>
-          <el-tag type="info" effect="light">{{ loraItem.status }}</el-tag>
-          <el-tag :type="loraItem.training_history_available ? 'success' : 'warning'" effect="light">
-            历史 {{ loraItem.training_history_available ? '可用' : '缺失' }}
-          </el-tag>
         </div>
 
         <div class="metric-grid">
