@@ -1,0 +1,39 @@
+project:
+  name: base-bert-fullfinetune-best
+
+paths:
+  base_model: training/bert-pre-trained-model/bert-base-uncased
+  processed_data_dir: data/processed
+  label_map_dir: data/processed/label_maps
+  adapter_output: training/outputs/checkpoints/fullft_base_best
+  reports_dir: training/outputs/reports/base_bert_fullft_best
+
+data:
+  max_length: 128
+  num_cwe_labels: 10
+  num_severity_labels: 4
+
+inference:
+  cwe_confidence_threshold: 0.5
+
+training:
+  seed: 42
+  epochs: 3
+  train_batch_size: 8
+  eval_batch_size: 8
+  log_interval: 20
+  num_workers: 4
+  pin_memory: true
+  use_amp: true
+  learning_rate: 3.0e-5
+  weight_decay: 0.01
+  warmup_ratio: 0.1
+  max_grad_norm: 1.0
+  dropout: 0.1
+  enable_score_head: true
+  use_lora: false
+  loss_weights:
+    cwe: 1.0
+    severity: 1.0
+    score: 0.5
+

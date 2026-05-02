@@ -9,7 +9,7 @@
 
       <div class="hero-panel__status">
         <span>运行模式</span>
-        <strong>单基底 LoRA</strong>
+        <strong>FULL + LoRA 双模型</strong>
       </div>
     </article>
 
@@ -30,23 +30,6 @@
             placeholder="输入 CVE 描述、漏洞复现信息或审计结论（最多 500 字）"
           />
         </el-form-item>
-
-        <section class="format-suggest">
-          <header class="format-suggest__head">
-            <h4>简版写法建议</h4>
-            <el-button text type="primary" @click="applyExampleTemplate">套用简版模板</el-button>
-          </header>
-
-          <div class="format-suggest__chips">
-            <span class="chip">漏洞位置</span>
-            <span class="chip">触发条件</span>
-            <span class="chip">影响结果</span>
-          </div>
-
-          <p class="format-suggest__hint">
-            写清位置、触发条件和影响即可
-          </p>
-        </section>
 
         <div class="actions">
           <el-button type="primary" :loading="loading" @click="submitPredict">{{ submitButtonText }}</el-button>
@@ -451,17 +434,7 @@ function buildAnalysisId() {
 
 function clearResult() {
   description.value = ''
-  result.value = null
   errorMessage.value = null
-  void refreshCharts()
-}
-
-function applyExampleTemplate() {
-  description.value = [
-    '漏洞位置: 文件上传接口 /api/admin/upload',
-    '触发条件: 未授权用户上传恶意文件时，后端缺少路径规范化校验。',
-    '影响结果: 可能导致任意文件覆盖或脚本写入。'
-  ].join('\n')
 }
 
 async function submitPredict() {
@@ -628,49 +601,6 @@ watch(
   margin: 0;
   color: var(--text-strong);
   font-size: 18px;
-}
-
-.format-suggest {
-  display: grid;
-  gap: 8px;
-  padding: 12px;
-  border-radius: 12px;
-  border: 1px solid var(--line-soft);
-  background: rgba(255, 255, 255, 0.72);
-}
-
-.format-suggest__head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-}
-
-.format-suggest__head h4 {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: 14px;
-}
-
-.format-suggest__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.chip {
-  border-radius: 999px;
-  border: 1px solid rgba(72, 126, 158, 0.35);
-  background: rgba(47, 158, 211, 0.12);
-  color: #1b6996;
-  padding: 4px 10px;
-  font-size: 12px;
-}
-
-.format-suggest__hint {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 12px;
 }
 
 .actions {
@@ -875,11 +805,6 @@ watch(
 
   .hero-panel__status {
     justify-items: start;
-  }
-
-  .format-suggest__head {
-    flex-direction: column;
-    align-items: flex-start;
   }
 
   .summary-kpi-grid {

@@ -2,9 +2,9 @@
   <section class="overview">
     <article class="surface-card hero-card">
       <div>
-        <p class="hero-card__eyebrow">System Posture</p>
+        <p class="hero-card__eyebrow">System Overview</p>
         <h3>漏洞风险运营台</h3>
-        <p>面向演示与生产调试的一体化界面，覆盖训练、评分、推理和历史追踪。</p>
+        <p>对齐 CVSS-BERT-Models 新模型层，统一展示 FULL 全量三任务与 LoRA 八向量方案运行状态。</p>
       </div>
       <div class="hero-card__status">
         <span>API 状态</span>
@@ -19,27 +19,42 @@
       </article>
       <article class="surface-card kpi-item">
         <span>可用方案数</span>
-        <strong>{{ profileCount }}</strong>
+        <strong>{{ enabledSchemeCount }}</strong>
       </article>
       <article class="surface-card kpi-item">
-        <span>推荐工作流</span>
-        <strong>数据 -> 训练 -> 评分 -> 预测 -> 回溯</strong>
+        <span>评分快照</span>
+        <strong>{{ scoreSnapshotText }}</strong>
+      </article>
+      <article class="surface-card kpi-item">
+        <span>历史样本窗口</span>
+        <strong>{{ historySampleSize }}</strong>
       </article>
     </div>
 
-    <article class="surface-card module-board">
-      <header class="module-board__head">
-        <h4>模块入口</h4>
-        <span>按业务链路分层组织</span>
+    <article class="surface-card model-layer-board">
+      <header class="panel-head">
+        <h4>模型层信息</h4>
+        <span>CVSS-BERT-Models</span>
       </header>
+      <div class="layer-grid">
+        <article>
+          <strong>FULL 全量三任务</strong>
+          <p>训练目录：bert-fullfinetune-train，评估来源：training/outputs/reports/*/val_metrics.json。</p>
+        </article>
+        <article>
+          <strong>LoRA 八向量</strong>
+          <p>训练目录：bert-lora-train，主指标使用 overall.macro_f1（映射为 selection score）。</p>
+        </article>
+      </div>
+    </article>
 
+    <article class="surface-card module-board">
+      <header class="panel-head">
+        <h4>模块入口</h4>
+        <span>训练 -> 评分 -> 预测 -> 历史</span>
+      </header>
       <div class="module-board__list">
-        <RouterLink
-          v-for="item in appNavItems"
-          :key="item.key"
-          :to="item.path"
-          class="module-link"
-        >
+        <RouterLink v-for="item in appNavItems" :key="item.key" :to="item.path" class="module-link">
           <strong>{{ item.label }}</strong>
           <p>{{ item.description }}</p>
         </RouterLink>
@@ -48,27 +63,26 @@
 
     <section class="visual-board">
       <article class="surface-card visual-card">
-        <header class="visual-card__head">
-          <h4>系统链路成熟度</h4>
-          <span>数据 -> 训练 -> 评分 -> 预测 -> 回溯</span>
+        <header class="panel-head">
+          <h4>双方案评分总览</h4>
+          <span>Selection Score / Overall Accuracy</span>
         </header>
-        <div ref="workflowChartRef" class="chart"></div>
+        <div ref="scoreChartRef" class="chart"></div>
       </article>
 
       <article class="surface-card visual-card">
-        <header class="visual-card__head">
+        <header class="panel-head">
           <h4>近期严重度分布</h4>
-          <span>最近 {{ historySampleSize }} 条历史样本</span>
+          <span>最近 {{ historySampleSize }} 条预测记录</span>
         </header>
         <div ref="severityChartRef" class="chart"></div>
       </article>
     </section>
 
     <article class="surface-card explanation-board">
-      <header class="explanation-board__head">
+      <header class="panel-head">
         <h4>页面说明</h4>
       </header>
-
       <div class="explanation-list">
         <article class="explanation-item" v-for="item in explanationRows" :key="item.title">
           <strong>{{ item.title }}</strong>
@@ -77,13 +91,7 @@
       </div>
     </article>
 
-    <el-alert
-      v-if="errorMessage"
-      type="warning"
-      :closable="false"
-      show-icon
-      :title="errorMessage"
-    />
+    <el-alert v-if="errorMessage" type="warning" :closable="false" show-icon :title="errorMessage" />
   </section>
 </template>
 
@@ -93,196 +101,182 @@ import { RouterLink } from 'vue-router'
 import { appNavItems } from '../../app/navigation'
 import { api } from '../../api/client'
 import { getHistory, getProfiles, type HistoryRow } from '../../api/cvss'
+import { getProfileScores, type ProfileScoreItem } from '../../api/profileScores'
 import { normalizeSeverity } from '../../shared/utils/format'
 import { useEChart } from '../../shared/composables/useEChart'
+import { readOverviewCache, writeOverviewCache } from './overviewCache'
 
 type SeverityLevel = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN'
-
-type ExplanationRow = {
-  title: string
-  description: string
-}
+type ExplanationRow = { title: string; description: string }
 
 const apiHealthy = shallowRef(false)
 const defaultTrainingMethod = shallowRef('N/A')
-const profileCount = shallowRef(0)
+const enabledSchemeCount = shallowRef(0)
 const errorMessage = shallowRef<string | null>(null)
 const recentRows = ref<HistoryRow[]>([])
+const scoreItems = ref<ProfileScoreItem[]>([])
+const historySampleSize = 100
 
-const historySampleSize = 50
-
-const workflowChart = useEChart()
+const scoreChart = useEChart()
 const severityChart = useEChart()
-const workflowChartRef = workflowChart.chartRef
+const scoreChartRef = scoreChart.chartRef
 const severityChartRef = severityChart.chartRef
-
-const workflowRows = [
-  { stage: '数据资产', score: 90 },
-  { stage: '模型训练', score: 86 },
-  { stage: '模型评分', score: 91 },
-  { stage: '在线预测', score: 94 },
-  { stage: '历史回溯', score: 88 }
-]
-
-const explanationRows: ExplanationRow[] = [
-  {
-    title: '系统定位',
-    description: '系统层提供统一业务入口，将模型能力转化为可操作、可演示、可追踪的工作流。'
-  },
-  {
-    title: '训练策略',
-    description: '当前默认训练方案为单基底 LoRA 微调，训练产物、评分结果和推理档案保持统一。'
-  },
-  {
-    title: '运行边界',
-    description: '训练、评分、预测、历史四个模块共享同一后端接口与环境配置，避免配置漂移。'
-  }
-]
 
 const healthStatusText = computed(() => (apiHealthy.value ? 'Online' : 'Offline'))
 const healthStatusClass = computed(() => (apiHealthy.value ? 'ok' : 'down'))
 
+const sortedScoreItems = computed(() => {
+  const rank: Record<string, number> = { full: 0, lora: 1 }
+  return [...scoreItems.value].sort((left, right) => (rank[left.scheme] ?? 99) - (rank[right.scheme] ?? 99))
+})
+
+const scoreSnapshotText = computed(() => {
+  if (!sortedScoreItems.value.length) {
+    return '暂无'
+  }
+  const parts = sortedScoreItems.value.map((item) => {
+    const score = item.evaluation?.valid_selection_score
+    if (typeof score === 'number') {
+      return `${item.scheme.toUpperCase()} ${score.toFixed(4)}`
+    }
+    return `${item.scheme.toUpperCase()} -`
+  })
+  return parts.join(' | ')
+})
+
 const severityStats = computed(() => {
-  const counts: Record<SeverityLevel, number> = {
-    CRITICAL: 0,
-    HIGH: 0,
-    MEDIUM: 0,
-    LOW: 0,
-    UNKNOWN: 0
-  }
-
+  const counts: Record<SeverityLevel, number> = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 }
   for (const row of recentRows.value) {
-    const severity = normalizeSeverity(row.severity_level)
-    counts[severity] += 1
+    counts[normalizeSeverity(row.severity_level)] += 1
   }
-
   return (Object.keys(counts) as SeverityLevel[])
-    .map((level) => ({
-      level,
-      count: counts[level]
-    }))
+    .map((level) => ({ level, count: counts[level] }))
     .filter((item) => item.count > 0)
 })
 
-function renderWorkflowChart() {
-  workflowChart.setOptions({
-    grid: {
-      left: 18,
-      right: 18,
-      top: 28,
-      bottom: 12,
-      containLabel: true
-    },
-    tooltip: {
-      trigger: 'axis',
-      axisPointer: {
-        type: 'shadow'
-      }
-    },
-    xAxis: {
+const explanationRows: ExplanationRow[] = [
+  {
+    title: '数据口径',
+    description: '总览页所有评分均来自 /api/profile-scores 接口，按 FULL 与 LoRA 两套方案分别读取。',
+  },
+  {
+    title: '指标口径',
+    description: 'LoRA 主指标采用 overall.macro_f1；FULL 保留三任务与 CVSS 回归相关指标。',
+  },
+  {
+    title: '运维口径',
+    description: '健康状态、评分、历史记录均来自后端实时接口，不再使用静态成熟度打分。',
+  },
+]
+
+function formatSchemeName(scheme: string) {
+  if (scheme === 'full') return 'FULL'
+  if (scheme === 'lora') return 'LoRA'
+  return scheme.toUpperCase()
+}
+
+function renderScoreChart() {
+  if (!sortedScoreItems.value.length) {
+    scoreChart.clear()
+    return
+  }
+  const labels = sortedScoreItems.value.map((item) => formatSchemeName(item.scheme))
+  const selectionData = sortedScoreItems.value.map((item) => {
+    const value = item.evaluation?.valid_selection_score
+    return typeof value === 'number' ? value : null
+  })
+  const accuracyData = sortedScoreItems.value.map((item) => {
+    const value = item.evaluation?.valid_total_accuracy
+    return typeof value === 'number' ? value : null
+  })
+
+  scoreChart.setOptions({
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    legend: { top: 0 },
+    grid: { left: 18, right: 18, top: 28, bottom: 16, containLabel: true },
+    xAxis: { type: 'category', data: labels },
+    yAxis: {
       type: 'value',
       min: 0,
-      max: 100,
-      axisLabel: {
-        formatter: '{value}%'
-      },
-      splitLine: {
-        lineStyle: {
-          color: 'rgba(63, 103, 130, 0.14)'
-        }
-      }
-    },
-    yAxis: {
-      type: 'category',
-      data: workflowRows.map((item) => item.stage)
+      max: 1,
+      axisLabel: { formatter: (value: number) => value.toFixed(2) },
+      splitLine: { lineStyle: { color: 'rgba(63, 103, 130, 0.14)' } },
     },
     series: [
-      {
-        type: 'bar',
-        data: workflowRows.map((item) => item.score),
-        barWidth: 16,
-        itemStyle: {
-          borderRadius: [0, 999, 999, 0],
-          color: '#1e88d2'
-        },
-        label: {
-          show: true,
-          position: 'right',
-          formatter: '{c}%'
-        }
-      }
-    ]
+      { name: 'Selection Score', type: 'bar', barMaxWidth: 26, data: selectionData, itemStyle: { color: '#1e88d2' } },
+      { name: 'Overall Accuracy', type: 'bar', barMaxWidth: 26, data: accuracyData, itemStyle: { color: '#58b6e8' } },
+    ],
   })
 }
 
 function renderSeverityChart() {
   severityChart.setOptions({
-    tooltip: {
-      trigger: 'item',
-      formatter: '{b}: {c} ({d}%)'
-    },
-    legend: {
-      bottom: 0,
-      left: 'center'
-    },
+    tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+    legend: { bottom: 0, left: 'center' },
     series: [
       {
         type: 'pie',
-        radius: ['38%', '68%'],
-        center: ['50%', '46%'],
-        itemStyle: {
-          borderColor: '#fff',
-          borderWidth: 2
-        },
-        label: {
-          formatter: '{b}: {d}%'
-        },
-        data: severityStats.value.map((item) => ({
-          name: item.level,
-          value: item.count
-        }))
-      }
-    ]
+        radius: ['40%', '70%'],
+        center: ['50%', '45%'],
+        itemStyle: { borderColor: '#fff', borderWidth: 2 },
+        label: { formatter: '{b}: {d}%' },
+        data: severityStats.value.map((item) => ({ name: item.level, value: item.count })),
+      },
+    ],
   })
 }
 
 async function bootstrap() {
   errorMessage.value = null
-
-  const tasks = [
-    api.get('/api/health'),
-    getProfiles(),
-    getHistory(historySampleSize, 'lora')
-  ]
+  const cached = readOverviewCache()
+  if (cached) {
+    apiHealthy.value = cached.apiHealthy
+    defaultTrainingMethod.value = cached.defaultTrainingMethod
+    enabledSchemeCount.value = cached.enabledSchemeCount
+    scoreItems.value = cached.scoreItems
+    recentRows.value = cached.recentRows
+    await nextTick()
+    renderScoreChart()
+    renderSeverityChart()
+    return
+  }
 
   try {
-    const [healthRes, profileRes, historyRes] = await Promise.all(tasks)
+    const [healthRes, profileRes, scoreRes, historyRes] = await Promise.all([
+      api.get('/api/health'),
+      getProfiles(),
+      getProfileScores(),
+      getHistory(historySampleSize),
+    ])
+
     apiHealthy.value = healthRes.data?.status === 'ok'
-    defaultTrainingMethod.value = profileRes.default_training_method || 'lora'
-    profileCount.value = profileRes.items.length
+    defaultTrainingMethod.value = (profileRes.default_training_method || 'N/A').toUpperCase()
+    enabledSchemeCount.value = profileRes.items.length
+    scoreItems.value = scoreRes.items
     recentRows.value = historyRes
+    writeOverviewCache({
+      apiHealthy: apiHealthy.value,
+      defaultTrainingMethod: defaultTrainingMethod.value,
+      enabledSchemeCount: enabledSchemeCount.value,
+      scoreItems: scoreItems.value,
+      recentRows: recentRows.value,
+    })
 
     await nextTick()
+    renderScoreChart()
     renderSeverityChart()
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : '系统接口不可用。'
-    errorMessage.value = message
+    errorMessage.value = error instanceof Error ? error.message : '系统接口不可用。'
     apiHealthy.value = false
   }
 }
 
 onMounted(() => {
-  renderWorkflowChart()
   void bootstrap()
 })
 
-watch(
-  severityStats,
-  () => {
-    renderSeverityChart()
-  },
-  { deep: true }
-)
+watch(sortedScoreItems, () => renderScoreChart(), { deep: true })
+watch(severityStats, () => renderSeverityChart(), { deep: true })
 </script>
 
 <style scoped>
@@ -347,7 +341,7 @@ watch(
 
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -367,30 +361,61 @@ watch(
   font-size: 18px;
 }
 
-.module-board {
-  padding: 16px;
-  display: grid;
-  gap: 12px;
-}
-
-.module-board__head {
+.panel-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
 }
 
-.module-board__head h4 {
+.panel-head h4 {
   margin: 0;
   color: var(--text-strong);
 }
 
-.module-board__head span {
+.panel-head span {
   color: var(--text-muted);
   font-size: 12px;
 }
 
+.model-layer-board {
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.layer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.layer-grid article {
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.74);
+}
+
+.layer-grid strong {
+  color: var(--text-strong);
+}
+
+.layer-grid p {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.module-board,
+.visual-card,
+.explanation-board {
+  padding: 16px;
+}
+
 .module-board__list {
+  margin-top: 12px;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
@@ -419,7 +444,7 @@ watch(
 
 .module-link:hover {
   transform: translateY(-2px);
-  border-color: var(--line-strong);
+  border-color: rgba(30, 136, 210, 0.45);
 }
 
 .visual-board {
@@ -428,87 +453,48 @@ watch(
   gap: 12px;
 }
 
-.visual-card {
-  padding: 14px;
-  display: grid;
-  gap: 10px;
-}
-
-.visual-card__head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-
-.visual-card__head h4 {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: 15px;
-}
-
-.visual-card__head span {
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
 .chart {
   width: 100%;
-  height: 280px;
-}
-
-.explanation-board {
-  padding: 14px;
-  display: grid;
-  gap: 10px;
-}
-
-.explanation-board__head h4 {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: 15px;
+  height: 320px;
 }
 
 .explanation-list {
+  margin-top: 12px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
 .explanation-item {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 12px;
   border: 1px solid var(--line-soft);
-  border-radius: 10px;
-  padding: 10px;
-  background: rgba(255, 255, 255, 0.76);
+  background: rgba(255, 255, 255, 0.74);
 }
 
 .explanation-item strong {
   color: var(--text-strong);
-  font-size: 13px;
 }
 
 .explanation-item p {
-  margin: 6px 0 0;
-  color: var(--text-main);
+  margin: 0;
+  color: var(--text-muted);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.6;
 }
 
-@media (max-width: 1100px) {
-  .kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 1200px) {
+  .kpi-grid,
+  .layer-grid,
+  .visual-board,
+  .explanation-list {
+    grid-template-columns: 1fr;
   }
 
   .module-board__list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .visual-board {
-    grid-template-columns: 1fr;
-  }
-
-  .explanation-list {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -519,10 +505,6 @@ watch(
 
   .hero-card__status {
     justify-items: start;
-  }
-
-  .kpi-grid {
-    grid-template-columns: 1fr;
   }
 
   .module-board__list {

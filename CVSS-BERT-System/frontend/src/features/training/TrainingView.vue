@@ -1,25 +1,48 @@
-<template>
+﻿<template>
   <section class="training-page">
+    <article class="surface-card panel scheme-panel">
+      <header class="panel-head">
+        <div class="panel-head__title">
+          <span>Scheme</span>
+          <h3>训练方案选择</h3>
+        </div>
+        <el-select v-model="selectedScheme" size="small" style="width: 220px" @change="onSchemeChange">
+          <el-option
+            v-for="item in trainingSchemes"
+            :key="item.name"
+            :label="`${item.name.toUpperCase()} · ${schemeMeta[item.name]?.title || item.model_kind}`"
+            :value="item.name"
+          />
+        </el-select>
+      </header>
+
+      <div class="scheme-note" v-if="currentMeta">
+        <strong>{{ currentMeta.title }}</strong>
+        <p>{{ currentMeta.note }}</p>
+        <p class="scheme-note__path">工作目录: <code>{{ currentMeta.workDir }}</code></p>
+      </div>
+    </article>
+
     <article class="surface-card panel dataset-panel">
       <header class="panel-head">
         <div class="panel-head__title">
           <span>Step 1</span>
-          <h3>数据处理</h3>
+          <h3>数据处理（{{ selectedScheme.toUpperCase() }}）</h3>
         </div>
-        <el-button size="small" :loading="processingDatasets" @click="processDatasets">数据处理</el-button>
+        <el-button size="small" :loading="processingDatasets" @click="processDatasets">执行数据处理</el-button>
       </header>
 
-      <div class="dataset-help">
-        <h4>使用说明</h4>
+      <div class="dataset-help" v-if="currentMeta">
+        <h4>独立流程说明</h4>
         <ul>
-          <li>系统会自动扫描 <code>CVSS-BERT-Model/nvd-datasets</code> 目录下的全部 .zip 数据集。</li>
-          <li>每次点击“数据处理”按钮都会使用当前全部原始数据重新生成训练集，存放在 <code>CVSS-BERT-Model/data</code> 文件夹中。</li>
-          <li>完成后可在 Step 3 直接启动训练任务。</li>
+          <li>仅处理目录：<code>{{ currentMeta.dataRawDir }}</code> 下数据。</li>
+          <li>处理脚本：<code>{{ currentMeta.dataScript }}</code>。</li>
+          <li>输出目录：<code>{{ currentMeta.dataProcessedDir }}</code>。</li>
         </ul>
       </div>
 
       <div class="dataset-source-info">
-        <span>原始数据包数量</span>
+        <span>ZIP 数据集数量</span>
         <strong>{{ zipDatasets.length }}</strong>
       </div>
 
@@ -29,28 +52,24 @@
           <span>{{ item.size_mb }} MB</span>
         </article>
       </div>
-      <el-empty v-else description="暂无 CSV" :image-size="60" />
+      <el-empty v-else description="暂无处理后 CSV" :image-size="60" />
     </article>
 
     <article class="surface-card panel config-panel">
       <header class="panel-head">
         <div class="panel-head__title">
           <span>Step 2</span>
-          <h3>单基底 LoRA 训练参数调整</h3>
+          <h3>YAML 配置（{{ selectedScheme.toUpperCase() }}）</h3>
         </div>
         <div class="panel-actions">
-          <el-button size="small" :loading="savingConfig" @click="saveConfig">保存</el-button>
-          <el-button size="small" :disabled="loadingConfig" @click="reloadConfig">重载</el-button>
+          <el-button size="small" :loading="savingConfig" @click="saveConfig">保存 YAML</el-button>
+          <el-button size="small" :disabled="loadingConfig" @click="reloadConfig">重载 YAML</el-button>
         </div>
       </header>
 
-      <el-alert
-        v-if="errorMessage"
-        type="error"
-        :closable="false"
-        show-icon
-        :title="errorMessage"
-      />
+      <p class="config-path" v-if="currentMeta">配置文件：<code>{{ currentMeta.configPath }}</code></p>
+
+      <el-alert v-if="errorMessage" type="error" :closable="false" show-icon :title="errorMessage" />
 
       <el-input
         v-model="yamlText"
@@ -66,12 +85,16 @@
       <header class="panel-head">
         <div class="panel-head__title">
           <span>Step 3</span>
-          <h3>训练任务执行</h3>
+          <h3>训练与评估（{{ selectedScheme.toUpperCase() }}）</h3>
         </div>
         <el-tag :type="trainingRunning ? 'warning' : 'info'">{{ jobStatusText }}</el-tag>
       </header>
 
       <div class="job-grid">
+        <article>
+          <span>当前动作</span>
+          <strong>{{ activeJob?.action || '-' }}</strong>
+        </article>
         <article>
           <span>当前阶段</span>
           <strong>{{ activeJob?.stage_label || '待启动' }}</strong>
@@ -79,10 +102,6 @@
         <article>
           <span>总进度</span>
           <strong>{{ progressPercent }}%</strong>
-        </article>
-        <article>
-          <span>步骤进度</span>
-          <strong>{{ stepProgressText }}</strong>
         </article>
         <article>
           <span>轮次进度</span>
@@ -99,83 +118,59 @@
       </div>
 
       <el-progress :percentage="progressPercent" :status="progressStatus" :stroke-width="12" />
-
-      <div class="job-stage-flow">
-        <article
-          v-for="(item, index) in stageRows"
-          :key="item.key"
-          :class="['job-stage-flow__item', `job-stage-flow__item--${item.status}`]"
-        >
-          <div class="job-stage-flow__axis">
-            <span class="job-stage-flow__dot">
-              <span v-if="item.status === 'done'" class="job-stage-flow__check">✓</span>
-            </span>
-            <span v-if="index < stageRows.length - 1" class="job-stage-flow__line"></span>
-          </div>
-
-          <div class="job-stage-flow__content">
-            <div class="job-stage-flow__content-head">
-              <strong>{{ item.label }}</strong>
-              <el-tag size="small" effect="light" :type="stageStatusTagType(item.status)">
-                {{ stageStatusLabel(item.status) }}
-              </el-tag>
-            </div>
-            <span>{{ item.hint }}</span>
-          </div>
-        </article>
-      </div>
-
-      <p class="job-message">{{ activeJob?.message || '准备启动训练任务。' }}</p>
-
-      <div class="job-extra-grid">
-        <article class="job-extra-card">
-          <span>最新 Loss</span>
-          <strong>{{ latestLossText }}</strong>
-        </article>
-        <article class="job-extra-card">
-          <span>最佳选优分数</span>
-          <strong>{{ bestScoreText }}</strong>
-        </article>
-        <article class="job-extra-card">
-          <span>开始时间</span>
-          <strong>{{ startedAtText }}</strong>
-        </article>
-        <article class="job-extra-card">
-          <span>结束时间</span>
-          <strong>{{ finishedAtText }}</strong>
-        </article>
-      </div>
-
-      <div class="job-metrics" v-if="metricRows.length">
-        <h4>训练指标</h4>
-        <div class="job-metrics__grid">
-          <article v-for="item in metricRows" :key="item.key" class="job-metrics__item">
-            <span>{{ item.key }}</span>
-            <strong>{{ item.value }}</strong>
-          </article>
-        </div>
-      </div>
-
-      <div class="job-paths" v-if="activeJob">
-        <article>
-          <span>数据路径</span>
-          <strong>{{ shortPath(activeJob.data_path) }}</strong>
-        </article>
-        <article>
-          <span>配置路径</span>
-          <strong>{{ shortPath(activeJob.config_path) }}</strong>
-        </article>
-        <article>
-          <span>模型产物目录</span>
-          <strong>{{ shortPath(activeJob.profile_dir) }}</strong>
-        </article>
-      </div>
+      <p class="job-message">{{ activeJob?.message || '准备执行训练任务。' }}</p>
 
       <div class="job-actions">
+        <el-button
+          type="primary"
+          :disabled="!canStartJob || trainingRunning"
+          :loading="activeJob?.status === 'running' && activeJob?.action === 'train'"
+          @click="startJob('train')"
+        >
+          开始训练
+        </el-button>
+        <el-button
+          type="warning"
+          :disabled="!canStartJob || trainingRunning"
+          :loading="activeJob?.status === 'running' && activeJob?.action === 'evaluate'"
+          @click="startJob('evaluate')"
+        >
+          开始评估
+        </el-button>
         <el-button v-if="trainingRunning" type="danger" :loading="activeJob?.status === 'stopping'" @click="stopJob">
           终止
         </el-button>
-        <el-button v-else type="primary" :disabled="!canStartJob" @click="startJob">开始训练</el-button>
+      </div>
+
+      <div class="command-hint" v-if="currentMeta">
+        <h4>脚本执行命令（来自 README）</h4>
+        <pre>{{ currentMeta.trainCmd }}
+{{ currentMeta.evalCmd }}</pre>
+      </div>
+    </article>
+
+    <article class="surface-card panel export-panel">
+      <header class="panel-head">
+        <div class="panel-head__title">
+          <span>Step 4</span>
+          <h3>保存模型（{{ selectedScheme.toUpperCase() }}）</h3>
+        </div>
+      </header>
+
+      <div class="job-actions">
+        <el-button
+          type="success"
+          :disabled="trainingRunning"
+          :loading="activeJob?.status === 'running' && activeJob?.action === 'export'"
+          @click="startJob('export')"
+        >
+          保存模型
+        </el-button>
+      </div>
+
+      <div class="command-hint" v-if="currentMeta">
+        <h4>保存命令（来自 README）</h4>
+        <pre>{{ currentMeta.exportCmd }}</pre>
       </div>
     </article>
   </section>
@@ -186,17 +181,19 @@ import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import {
   getCurrentTrainingJob,
   getTrainingDatasets,
+  getTrainingSchemes,
   getTrainingScheme,
   processTrainingDatasets,
   saveTrainingScheme,
   startTrainingJob,
   stopTrainingJob,
   type TrainingDatasetItem,
-  type TrainingJobStatusResponse
+  type TrainingJobStatusResponse,
+  type TrainingSchemeSummary
 } from '../../api/training'
-import { shortPath } from '../../shared/utils/format'
 
-const scheme = 'lora'
+const selectedScheme = shallowRef('full')
+const trainingSchemes = ref<TrainingSchemeSummary[]>([])
 const yamlText = shallowRef('')
 const loadingConfig = shallowRef(false)
 const savingConfig = shallowRef(false)
@@ -208,30 +205,60 @@ const activeJob = ref<TrainingJobStatusResponse | null>(null)
 const trainingRunning = shallowRef(false)
 let pollTimer: number | null = null
 
+type SchemeMeta = {
+  title: string
+  note: string
+  workDir: string
+  dataRawDir: string
+  dataProcessedDir: string
+  dataScript: string
+  configPath: string
+  trainCmd: string
+  evalCmd: string
+  exportCmd: string
+}
+
+const schemeMeta: Record<string, SchemeMeta> = {
+  full: {
+    title: '全量三任务微调',
+    note: '该流程仅操作 FULL 目录及其配置/脚本，不与 LoRA 共用数据处理或训练入口。',
+    workDir: 'CVSS-BERT-Models/bert-fullfinetune-train',
+    dataRawDir: 'CVSS-BERT-Models/bert-fullfinetune-train/data/raw',
+    dataProcessedDir: 'CVSS-BERT-Models/bert-fullfinetune-train/data/processed',
+    dataScript: 'CVSS-BERT-Models/bert-fullfinetune-train/scripts/data/run_data_pipeline.ps1',
+    configPath: 'CVSS-BERT-Models/bert-fullfinetune-train/training/configs/experiment_fullfinetune_base.yaml',
+    trainCmd: 'powershell -ExecutionPolicy Bypass -File scripts/bert_base/train.ps1 -Config training/configs/experiment_fullfinetune_base.yaml -AutoLossWeights',
+    evalCmd: 'powershell -ExecutionPolicy Bypass -File scripts/bert_base/eval.ps1 -Config training/configs/experiment_fullfinetune_base.yaml -AllowOverwrite',
+    exportCmd:
+      "$env:PYTHONPATH='training/src'\npython -m cvss_bert.training.export_saved_model --config training/configs/experiment_fullfinetune_base.yaml --output-dir training/outputs/saved_model/bert-base-uncased-new --allow-overwrite"
+  },
+  lora: {
+    title: 'LoRA 八向量微调',
+    note: '该流程仅操作 LoRA 目录及其配置/脚本；其基底模型来源于 FULL 融合后结果。',
+    workDir: 'CVSS-BERT-Models/bert-lora-train',
+    dataRawDir: 'CVSS-BERT-Models/bert-lora-train/data/raw',
+    dataProcessedDir: 'CVSS-BERT-Models/bert-lora-train/data/processed',
+    dataScript: 'CVSS-BERT-Models/bert-lora-train/scripts/data/run_data_pipeline.ps1',
+    configPath: 'CVSS-BERT-Models/bert-lora-train/training/configs/experiment_lora_new.yaml',
+    trainCmd: 'powershell -ExecutionPolicy Bypass -File scripts/bert_new_lora/train.ps1 -Config training/configs/experiment_lora_new.yaml -UseRecommendedLossWeights',
+    evalCmd: 'powershell -ExecutionPolicy Bypass -File scripts/bert_new_lora/eval.ps1 -Config training/configs/experiment_lora_new.yaml -AllowOverwrite',
+    exportCmd:
+      "$env:PYTHONPATH='training/src'\npython -m cvss_bert.training.export_saved_model --config training/configs/experiment_lora_new.yaml --output-dir training/outputs/saved_model/bert-lora-cvss-model --allow-overwrite"
+  }
+}
+
+const currentMeta = computed(() => schemeMeta[selectedScheme.value])
 const zipDatasets = computed(() => datasets.value.filter((item) => item.kind === 'zip'))
 const csvDatasets = computed(() => datasets.value.filter((item) => item.kind === 'csv'))
-
 const canStartJob = computed(() => Boolean(currentCsvPath.value))
-
-const stageFlow = [
-  { key: 'prepare', label: '数据准备', hint: '校验数据并准备运行目录' },
-  { key: 'load_config', label: '配置加载', hint: '读取 LoRA 训练配置' },
-  { key: 'split_data', label: '数据切分', hint: '构造训练与验证集' },
-  { key: 'initialize', label: '模型初始化', hint: '初始化模型、优化器与调度器' },
-  { key: 'train', label: '模型训练', hint: '执行多轮训练并记录选优分数' },
-  { key: 'evaluate', label: '模型选优', hint: '按验证分数选择最佳模型' },
-  { key: 'complete', label: '训练完成', hint: '保存最佳模型与产物信息' }
-] as const
 
 const progressPercent = computed(() => {
   if (!activeJob.value) {
     return 0
   }
-
   if (activeJob.value.total_steps > 0) {
     return Math.max(0, Math.min(100, Math.round((activeJob.value.current_step / activeJob.value.total_steps) * 100)))
   }
-
   return Math.max(0, Math.min(100, Math.round((activeJob.value.progress || 0) * 100)))
 })
 
@@ -270,66 +297,6 @@ const jobStatusText = computed(() => {
   return activeJob.value.status
 })
 
-const stageIndex = computed(() => {
-  const current = activeJob.value?.stage || ''
-  const foundIndex = stageFlow.findIndex((item) => item.key === current)
-  if (foundIndex >= 0) {
-    return foundIndex
-  }
-
-  if (current === 'stopping') {
-    return stageFlow.findIndex((item) => item.key === 'train')
-  }
-
-  if (current === 'stopped' || current === 'error') {
-    return 0
-  }
-
-  return -1
-})
-
-const stageRows = computed(() => {
-  return stageFlow.map((item, index) => {
-    const status = stageIndex.value > index
-      ? 'done'
-      : stageIndex.value === index
-        ? 'current'
-        : 'pending'
-
-    return {
-      ...item,
-      status
-    }
-  })
-})
-
-function stageStatusLabel(status: string) {
-  if (status === 'done') {
-    return '已完成'
-  }
-  if (status === 'current') {
-    return '进行中'
-  }
-  return '待执行'
-}
-
-function stageStatusTagType(status: string): 'success' | 'primary' | 'info' {
-  if (status === 'done') {
-    return 'success'
-  }
-  if (status === 'current') {
-    return 'primary'
-  }
-  return 'info'
-}
-
-const stepProgressText = computed(() => {
-  if (!activeJob.value) {
-    return '0/0'
-  }
-  return `${activeJob.value.current_step}/${activeJob.value.total_steps}`
-})
-
 const epochProgressText = computed(() => {
   if (!activeJob.value) {
     return '0/0'
@@ -343,56 +310,21 @@ const speedText = computed(() => {
   if (!activeJob.value) {
     return '-'
   }
-
   const stepSpeed = activeJob.value.speed_steps_per_second
   const epochSpeed = activeJob.value.speed_epochs_per_second
-
   if (typeof stepSpeed === 'number' && stepSpeed > 0) {
     return `${stepSpeed.toFixed(2)} step/s`
   }
-
   if (typeof epochSpeed === 'number' && epochSpeed > 0) {
     return `${epochSpeed.toFixed(2)} epoch/s`
   }
-
   return '-'
-})
-
-const latestLossText = computed(() => {
-  const value = activeJob.value?.latest_loss
-  if (typeof value === 'number') {
-    return value.toFixed(6)
-  }
-  return '-'
-})
-
-const bestScoreText = computed(() => {
-  const value = activeJob.value?.best_score
-  if (typeof value === 'number') {
-    return value.toFixed(6)
-  }
-  return '-'
-})
-
-const startedAtText = computed(() => formatDateTime(activeJob.value?.started_at))
-const finishedAtText = computed(() => formatDateTime(activeJob.value?.finished_at))
-
-const metricRows = computed(() => {
-  const metrics = activeJob.value?.metrics || {}
-  return Object.entries(metrics)
-    .filter(([, value]) => ['number', 'string', 'boolean'].includes(typeof value))
-    .slice(0, 8)
-    .map(([key, value]) => ({
-      key,
-      value: String(value)
-    }))
 })
 
 function formatDuration(rawSeconds?: number | null) {
   if (typeof rawSeconds !== 'number' || Number.isNaN(rawSeconds) || rawSeconds < 0) {
     return '00:00:00'
   }
-
   const total = Math.floor(rawSeconds)
   const hour = Math.floor(total / 3600)
   const minute = Math.floor((total % 3600) / 60)
@@ -400,25 +332,24 @@ function formatDuration(rawSeconds?: number | null) {
   return [hour, minute, second].map((item) => String(item).padStart(2, '0')).join(':')
 }
 
-function formatDateTime(raw?: string | null) {
-  if (!raw) {
-    return '-'
+async function loadSchemes() {
+  try {
+    const response = await getTrainingSchemes()
+    trainingSchemes.value = response.items || []
+    const available = new Set(trainingSchemes.value.map((item) => item.name))
+    if (!available.has(selectedScheme.value) && trainingSchemes.value.length > 0) {
+      selectedScheme.value = trainingSchemes.value[0].name
+    }
+  } catch (error: unknown) {
+    errorMessage.value = error instanceof Error ? error.message : '读取训练方案失败。'
   }
-
-  const date = new Date(raw)
-  if (Number.isNaN(date.getTime())) {
-    return '-'
-  }
-
-  return date.toLocaleString('zh-CN', { hour12: false })
 }
 
 async function loadConfig() {
   loadingConfig.value = true
   errorMessage.value = null
-
   try {
-    const response = await getTrainingScheme(scheme)
+    const response = await getTrainingScheme(selectedScheme.value)
     yamlText.value = response.yaml_text
   } catch (error: unknown) {
     errorMessage.value = error instanceof Error ? error.message : '读取训练配置失败。'
@@ -429,7 +360,7 @@ async function loadConfig() {
 
 async function loadDatasets() {
   try {
-    const response = await getTrainingDatasets()
+    const response = await getTrainingDatasets(selectedScheme.value)
     datasets.value = response.items
     currentCsvPath.value = response.current_csv_path
   } catch (error: unknown) {
@@ -442,7 +373,6 @@ async function loadCurrentJob() {
     const response = await getCurrentTrainingJob()
     activeJob.value = response
     trainingRunning.value = Boolean(response && ['pending', 'running', 'stopping'].includes(response.status))
-
     if (!trainingRunning.value && pollTimer) {
       window.clearInterval(pollTimer)
       pollTimer = null
@@ -452,16 +382,22 @@ async function loadCurrentJob() {
   }
 }
 
+async function onSchemeChange() {
+  await Promise.all([loadConfig(), loadDatasets(), loadCurrentJob()])
+}
+
 async function processDatasets() {
   processingDatasets.value = true
   errorMessage.value = null
-
   try {
-    const response = await processTrainingDatasets({})
+    const response = await processTrainingDatasets({
+      scheme: selectedScheme.value,
+      dataset_files: []
+    })
     datasets.value = response.items
     currentCsvPath.value = response.current_csv_path
   } catch (error: unknown) {
-    errorMessage.value = error instanceof Error ? error.message : '生成 CSV 失败。'
+    errorMessage.value = error instanceof Error ? error.message : '执行数据处理失败。'
   } finally {
     processingDatasets.value = false
   }
@@ -470,9 +406,8 @@ async function processDatasets() {
 async function saveConfig() {
   savingConfig.value = true
   errorMessage.value = null
-
   try {
-    const response = await saveTrainingScheme(scheme, yamlText.value)
+    const response = await saveTrainingScheme(selectedScheme.value, yamlText.value)
     yamlText.value = response.yaml_text
   } catch (error: unknown) {
     errorMessage.value = error instanceof Error ? error.message : '保存训练配置失败。'
@@ -485,9 +420,9 @@ async function reloadConfig() {
   await loadConfig()
 }
 
-async function startJob() {
-  if (!canStartJob.value) {
-    errorMessage.value = '请先在 Step 1 点击“生成 CSV”。'
+async function startJob(action: 'train' | 'evaluate' | 'export') {
+  if ((action === 'train' || action === 'evaluate') && !canStartJob.value) {
+    errorMessage.value = '请先完成当前方案的数据处理。'
     return
   }
 
@@ -495,18 +430,20 @@ async function startJob() {
 
   try {
     const response = await startTrainingJob({
-      scheme,
+      scheme: selectedScheme.value,
+      action,
       dataset_files: []
     })
 
     trainingRunning.value = true
     activeJob.value = {
       job_id: response.job_id,
-      scheme,
+      scheme: selectedScheme.value,
+      action,
       dataset_files: [],
       status: 'running',
-      stage: 'prepare',
-      stage_label: '准备中',
+      stage: action,
+      stage_label: action,
       progress: 0,
       current_step: 0,
       total_steps: 0,
@@ -536,7 +473,7 @@ async function startJob() {
       void loadCurrentJob()
     }, 2000)
   } catch (error: unknown) {
-    errorMessage.value = error instanceof Error ? error.message : '启动训练失败。'
+    errorMessage.value = error instanceof Error ? error.message : '任务启动失败。'
   }
 }
 
@@ -544,17 +481,17 @@ async function stopJob() {
   if (!activeJob.value?.job_id) {
     return
   }
-
   try {
     const response = await stopTrainingJob(activeJob.value.job_id)
     activeJob.value = response
     trainingRunning.value = ['pending', 'running', 'stopping'].includes(response.status)
   } catch (error: unknown) {
-    errorMessage.value = error instanceof Error ? error.message : '终止训练失败。'
+    errorMessage.value = error instanceof Error ? error.message : '终止任务失败。'
   }
 }
 
 onMounted(async () => {
+  await loadSchemes()
   await Promise.all([loadConfig(), loadDatasets(), loadCurrentJob()])
 })
 
@@ -609,27 +546,38 @@ onUnmounted(() => {
   gap: 8px;
 }
 
+.scheme-note {
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.75);
+  display: grid;
+  gap: 6px;
+}
+
+.scheme-note strong {
+  color: var(--text-strong);
+  font-size: 14px;
+}
+
+.scheme-note p {
+  margin: 0;
+  color: var(--text-main);
+  font-size: 12px;
+}
+
+.scheme-note__path code {
+  font-size: 12px;
+}
+
 .yaml-editor {
   min-height: 420px;
 }
 
-.dataset-summary {
-  display: grid;
-  gap: 4px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--line-soft);
-  background: rgba(255, 255, 255, 0.74);
-}
-
-.dataset-summary span {
+.config-path {
+  margin: 0;
   color: var(--text-muted);
   font-size: 12px;
-}
-
-.dataset-summary strong {
-  color: var(--text-strong);
-  font-size: 13px;
 }
 
 .dataset-help {
@@ -653,10 +601,6 @@ onUnmounted(() => {
   color: var(--text-main);
   display: grid;
   gap: 4px;
-  font-size: 12px;
-}
-
-.dataset-help code {
   font-size: 12px;
 }
 
@@ -740,213 +684,42 @@ onUnmounted(() => {
   font-size: 13px;
 }
 
-.job-stage-flow {
-  display: grid;
-  gap: 8px;
-}
-
-.job-stage-flow__item {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
-  gap: 10px;
-  align-items: start;
-}
-
-.job-stage-flow__axis {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-}
-
-.job-stage-flow__dot {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 2px solid rgba(92, 122, 144, 0.5);
-  background: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.job-stage-flow__line {
-  width: 2px;
-  min-height: 34px;
-  border-radius: 999px;
-  background: rgba(92, 122, 144, 0.35);
-}
-
-.job-stage-flow__check {
-  line-height: 1;
-}
-
-.job-stage-flow__content {
-  border-radius: 10px;
-  border: 1px solid var(--line-soft);
-  padding: 8px 10px;
-  background: rgba(255, 255, 255, 0.72);
-  display: grid;
-  gap: 6px;
-}
-
-.job-stage-flow__content-head {
+.job-actions {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
-.job-stage-flow__content strong {
-  color: var(--text-strong);
-  font-size: 12px;
-}
-
-.job-stage-flow__content span {
-  color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.job-stage-flow__item--done .job-stage-flow__dot {
-  border-color: rgba(11, 132, 99, 0.85);
-  background: rgba(11, 132, 99, 0.9);
-}
-
-.job-stage-flow__item--done .job-stage-flow__line {
-  background: rgba(11, 132, 99, 0.38);
-}
-
-.job-stage-flow__item--done .job-stage-flow__content {
-  border-color: rgba(11, 132, 99, 0.35);
-  background: rgba(11, 132, 99, 0.08);
-}
-
-.job-stage-flow__item--current .job-stage-flow__dot {
-  border-color: rgba(29, 129, 191, 0.88);
-  box-shadow: 0 0 0 4px rgba(29, 129, 191, 0.16);
-}
-
-.job-stage-flow__item--current .job-stage-flow__content {
-  border-color: rgba(29, 129, 191, 0.42);
-  background: rgba(29, 129, 191, 0.12);
-}
-
-.job-extra-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.job-extra-card {
-  border-radius: 10px;
+.command-hint {
   border: 1px solid var(--line-soft);
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.72);
   padding: 10px;
   display: grid;
-  gap: 4px;
+  gap: 8px;
 }
 
-.job-extra-card span {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.job-extra-card strong {
+.command-hint h4 {
+  margin: 0;
   color: var(--text-strong);
   font-size: 13px;
 }
 
-.job-metrics {
-  display: grid;
-  gap: 8px;
-}
-
-.job-metrics h4 {
+.command-hint pre {
   margin: 0;
-  color: var(--text-strong);
-  font-size: 14px;
-}
-
-.job-metrics__grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.job-metrics__item {
-  border-radius: 10px;
-  border: 1px solid var(--line-soft);
-  background: rgba(255, 255, 255, 0.72);
   padding: 8px;
-  display: grid;
-  gap: 2px;
-}
-
-.job-metrics__item span {
-  color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.4;
-  word-break: break-word;
-}
-
-.job-metrics__item strong {
-  color: var(--text-strong);
-  font-size: 12px;
-  word-break: break-word;
-}
-
-.job-paths {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.job-paths article {
-  border-radius: 10px;
+  overflow: auto;
+  border-radius: 8px;
   border: 1px solid var(--line-soft);
-  background: rgba(255, 255, 255, 0.72);
-  padding: 8px;
-  display: grid;
-  gap: 4px;
-}
-
-.job-paths span {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.job-paths strong {
-  color: var(--text-strong);
+  background: rgba(15, 23, 42, 0.04);
+  color: var(--text-main);
   font-size: 12px;
-  line-height: 1.5;
-}
-
-.job-actions {
-  display: flex;
-  justify-content: flex-end;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 @media (max-width: 760px) {
   .job-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .job-stage-flow {
-    gap: 10px;
-  }
-
-  .job-extra-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .job-metrics__grid {
-    grid-template-columns: 1fr;
-  }
-
-  .job-paths {
     grid-template-columns: 1fr;
   }
 }

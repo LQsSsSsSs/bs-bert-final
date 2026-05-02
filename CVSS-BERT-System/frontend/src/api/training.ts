@@ -43,19 +43,23 @@ export type TrainingDatasetListResponse = {
   items: TrainingDatasetItem[]
   current_selection: string[]
   current_csv_path: string | null
+  scheme?: string | null
 }
 
 export type TrainingDatasetProcessRequest = {
+  scheme?: string
   dataset_files?: string[]
 }
 
 export type TrainingDatasetProcessResponse = {
   current_csv_path: string
   items: TrainingDatasetItem[]
+  scheme?: string | null
 }
 
 export type TrainingJobCreateRequest = {
   scheme: string
+  action?: 'train' | 'evaluate' | 'export'
   dataset_files: string[]
 }
 
@@ -68,6 +72,7 @@ export type TrainingJobResponse = {
 export type TrainingJobStatusResponse = {
   job_id: string
   scheme: string
+  action?: string
   dataset_files: string[]
   status: string
   stage: string
@@ -111,8 +116,10 @@ export async function saveTrainingScheme(scheme: string, yamlText: string) {
   return data
 }
 
-export async function getTrainingDatasets() {
-  const { data } = await api.get<TrainingDatasetListResponse>('/api/training/datasets')
+export async function getTrainingDatasets(scheme?: string) {
+  const { data } = await api.get<TrainingDatasetListResponse>('/api/training/datasets', {
+    params: scheme ? { scheme } : undefined
+  })
   return data
 }
 

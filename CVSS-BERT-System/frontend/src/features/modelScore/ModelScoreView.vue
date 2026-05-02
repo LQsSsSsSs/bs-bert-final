@@ -4,95 +4,120 @@
       <div class="hero-head">
         <div class="hero-copy">
           <p class="hero-copy__eyebrow">Model Score</p>
-          <h3>模型评分仪表盘</h3>
-          <p class="hero-copy__lede">聚焦选优分数、CWE 准确率与训练轨迹，保持首屏信息简洁。</p>
-
-          <div class="hero-tags">
-            <el-tag type="success" effect="light">选优</el-tag>
-            <el-tag type="info" effect="light">稳定</el-tag>
-            <el-tag effect="light">轮次</el-tag>
-          </div>
+          <h3>模型评分对比看板</h3>
+          <p class="hero-copy__lede">FULL 全量三任务与 LoRA 八向量方案同屏展示，统一比较评分、误差与训练轨迹。</p>
         </div>
-
         <el-button size="small" :loading="loading" @click="loadScores">刷新</el-button>
       </div>
 
       <el-alert v-if="errorMessage" type="error" :closable="false" show-icon :title="errorMessage" />
-
       <el-skeleton v-else-if="loading" :rows="5" animated />
 
-      <template v-else-if="loraItem">
-        <div class="hero-summary-grid">
-          <article v-for="item in heroMetricRows" :key="item.key" class="hero-metric">
-            <span>{{ item.label }}</span>
-            <strong>{{ item.valueText }}</strong>
+      <template v-else-if="overviewRows.length">
+        <div class="scheme-overview">
+          <article v-for="row in overviewRows" :key="row.scheme" class="scheme-card">
+            <header>
+              <strong>{{ row.title }}</strong>
+              <el-tag size="small" effect="light">{{ row.scheme.toUpperCase() }}</el-tag>
+            </header>
+            <p>{{ row.summary }}</p>
+            <div class="scheme-metrics">
+              <article>
+                <span>选优分数</span>
+                <strong>{{ row.selectionText }}</strong>
+              </article>
+              <article>
+                <span>综合准确率</span>
+                <strong>{{ row.accuracyText }}</strong>
+              </article>
+              <article>
+                <span>训练轮次</span>
+                <strong>{{ row.epochText }}</strong>
+              </article>
+              <article>
+                <span>{{ row.extraLabel }}</span>
+                <strong>{{ row.extraText }}</strong>
+              </article>
+            </div>
           </article>
         </div>
-
-        <div class="hero-dashboard">
-          <div class="hero-focus surface-card">
-            <header class="panel-head panel-head--compact">
-              <div>
-                <h3>评分快照</h3>
-                <p>{{ snapshotSummaryText }}</p>
-              </div>
-            </header>
-
-            <div class="chart-wrap chart-wrap--snapshot">
-              <div ref="snapshotChartRef" class="chart chart--snapshot"></div>
-              <p class="snapshot-foot">{{ snapshotSummaryText }}</p>
-            </div>
-          </div>
-
-          <div class="snapshot-grid snapshot-grid--stacked">
-            <article v-for="item in snapshotMetricRows" :key="item.key" class="snapshot-item">
-              <span>{{ item.label }}</span>
-              <strong>{{ item.valueText }}</strong>
-              <small>{{ item.note }}</small>
-            </article>
-          </div>
-        </div>
       </template>
-
       <el-empty v-else description="暂无评分数据" :image-size="72" />
     </article>
 
-    <section class="score-grid" v-if="loraItem">
+    <section class="academic-grid" v-if="academicMetricTables.length">
+      <article class="surface-card metric-card" v-for="table in academicMetricTables" :key="table.scheme">
+      <header class="panel-head">
+        <div>
+          <h3>{{ table.title }} 学术指标展示</h3>
+          <p>该表仅展示当前方案指标，不做跨方案差值计算。</p>
+        </div>
+      </header>
+
+      <el-table :data="table.rows" class="score-table" border stripe size="small" table-layout="fixed">
+        <el-table-column prop="label" label="指标" min-width="170" />
+        <el-table-column prop="direction" label="方向" width="100" />
+        <el-table-column label="数值" min-width="120">
+          <template #default="scope">{{ scope.row.valueText }}</template>
+        </el-table-column>
+      </el-table>
+      </article>
+    </section>
+
+    <section class="score-grid">
       <article class="surface-card chart-card">
         <header class="panel-head panel-head--compact">
           <div>
-            <h3>训练轨迹</h3>
-            <p>{{ trainingHistoryHint }}</p>
+            <h3>关键指标对比图</h3>
+            <p>同一指标下比较两种方案。纵轴为评分值（0-1），数值越高越好。</p>
           </div>
         </header>
-
-        <template v-if="hasEpochTrend">
-          <div class="chart-wrap chart-wrap--line">
-            <div ref="historyChartRef" class="chart chart--line"></div>
-          </div>
-        </template>
-
-        <el-empty v-else description="当前训练历史没有轮次数据" :image-size="64" />
+        <div class="chart-wrap chart-wrap--bar">
+          <div ref="comparisonChartRef" class="chart chart--bar"></div>
+        </div>
       </article>
 
-      <article class="surface-card detail-card">
+      <article class="surface-card chart-card">
         <header class="panel-head panel-head--compact">
           <div>
-            <h3>轮次明细</h3>
-            <p>{{ tableSummaryText }}</p>
+            <h3>训练轨迹分方案展示</h3>
+            <p>FULL 与 LoRA 分开绘制，避免曲线重叠影响可读性。</p>
+          </div>
+        </header>
+        <div class="trend-grid">
+          <div class="chart-wrap chart-wrap--line">
+            <div class="trend-head">{{ formatSchemeName('full') }}</div>
+            <div ref="fullTrendChartRef" class="chart chart--line"></div>
+          </div>
+          <div class="chart-wrap chart-wrap--line">
+            <div class="trend-head">{{ formatSchemeName('lora') }}</div>
+            <div ref="loraTrendChartRef" class="chart chart--line"></div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <article class="surface-card explain-card">
+      <header class="panel-head panel-head--compact">
+        <div>
+          <h3>图表说明</h3>
+        </div>
+      </header>
+      <p>1. 关键指标对比图：用于横向比较两个方案在主评分指标上的绝对水平。</p>
+      <p>2. 训练轨迹图：用于纵向比较两个方案在训练轮次上的稳定性与收敛速度。</p>
+      <p>3. CVSS MAE / RMSE：为回归误差指标，值越小越好；其余分类指标值越大越好。</p>
+    </article>
+
+    <section class="table-grid" v-if="schemeTables.length">
+      <article class="surface-card detail-card" v-for="table in schemeTables" :key="table.scheme">
+        <header class="panel-head panel-head--compact">
+          <div>
+            <h3>{{ table.title }} 轮次明细</h3>
+            <p>{{ table.summary }}</p>
           </div>
         </header>
 
-        <el-table
-          v-if="trainingEpochTableRows.length"
-          :data="trainingEpochTableRows"
-          class="score-table"
-          border
-          stripe
-          :row-class-name="getEpochRowClassName"
-          size="small"
-          table-layout="fixed"
-        >
+        <el-table :data="table.rows" class="score-table" border stripe size="small" table-layout="fixed" :row-class-name="getEpochRowClassName">
           <el-table-column label="轮次" width="120">
             <template #default="scope">
               <div class="epoch-cell">
@@ -102,24 +127,19 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="选优分数" min-width="130">
+          <el-table-column label="选优分数" min-width="120">
             <template #default="scope">{{ formatMetric(scope.row.valid_selection_score ?? scope.row.valid_total_accuracy, 4) }}</template>
           </el-table-column>
-          <el-table-column label="综合准确率" min-width="130">
+          <el-table-column label="综合准确率" min-width="120">
             <template #default="scope">{{ formatMetric(scope.row.valid_total_accuracy, 4) }}</template>
           </el-table-column>
-          <el-table-column label="CVSS 平均准确率" min-width="150">
-            <template #default="scope">{{ formatMetric(scope.row.valid_cvss_accuracy_mean, 4) }}</template>
-          </el-table-column>
-          <el-table-column label="CWE 准确率" min-width="130">
+          <el-table-column label="CWE 准确率" min-width="110">
             <template #default="scope">{{ formatMetric(scope.row.cwe_accuracy, 4) }}</template>
           </el-table-column>
-          <el-table-column label="验证损失" min-width="120">
-            <template #default="scope"><span class="muted-metric">{{ formatMetric(scope.row.valid_loss, 4) }}</span></template>
+          <el-table-column label="训练损失" min-width="110">
+            <template #default="scope"><span class="muted-metric">{{ formatMetric(scope.row.train_loss, 4) }}</span></template>
           </el-table-column>
         </el-table>
-
-        <el-empty v-else description="暂无轮次明细" :image-size="64" />
       </article>
     </section>
   </section>
@@ -127,93 +147,202 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
-import { getProfileScores, type ProfileScoreItem } from '../../api/profileScores'
+import { getProfileScores, type ProfileEpochScore, type ProfileScoreItem } from '../../api/profileScores'
 import { formatMetric } from '../../shared/utils/format'
 import { useEChart } from '../../shared/composables/useEChart'
 
-type HeroMetricRow = {
+type OverviewRow = {
+  scheme: string
+  title: string
+  summary: string
+  selectionText: string
+  accuracyText: string
+  epochText: string
+  extraLabel: string
+  extraText: string
+}
+
+type AcademicMetricRow = {
   key: string
   label: string
+  direction: string
   valueText: string
+}
+
+type AcademicMetricTable = {
+  scheme: string
+  title: string
+  rows: AcademicMetricRow[]
+}
+
+type TableRow = {
+  scheme: string
+  title: string
+  summary: string
+  rows: Array<ProfileEpochScore & { isBest: boolean; isLatest: boolean }>
 }
 
 const loading = shallowRef(false)
 const errorMessage = shallowRef<string | null>(null)
 const scoreItems = ref<ProfileScoreItem[]>([])
 
-const snapshotChart = useEChart()
-const historyChart = useEChart()
+const comparisonChart = useEChart()
+const fullTrendChart = useEChart()
+const loraTrendChart = useEChart()
+const comparisonChartRef = comparisonChart.chartRef
+const fullTrendChartRef = fullTrendChart.chartRef
+const loraTrendChartRef = loraTrendChart.chartRef
 
-const snapshotChartRef = snapshotChart.chartRef
-const historyChartRef = historyChart.chartRef
+const sortedScoreItems = computed(() => {
+  const rank: Record<string, number> = { full: 0, lora: 1 }
+  return [...scoreItems.value].sort((left, right) => {
+    const leftRank = rank[left.scheme] ?? 99
+    const rightRank = rank[right.scheme] ?? 99
+    if (leftRank !== rightRank) {
+      return leftRank - rightRank
+    }
+    return left.scheme.localeCompare(right.scheme)
+  })
+})
 
-const loraItem = computed(() => scoreItems.value.find((item) => item.scheme === 'lora') || null)
+const fullItem = computed(() => sortedScoreItems.value.find((item) => item.scheme === 'full') || null)
+const loraItem = computed(() => sortedScoreItems.value.find((item) => item.scheme === 'lora') || null)
 
-const metricRows = computed(() => {
-  const evaluation = loraItem.value?.evaluation || {}
-  const rows = [
-    { key: 'valid_selection_score', label: '选优分数', priority: 0 },
-    { key: 'valid_total_accuracy', label: '综合准确率', priority: 1 },
-    { key: 'valid_cvss_accuracy_mean', label: 'CVSS 平均准确率', priority: 2 },
-    { key: 'cwe_accuracy', label: 'CWE 准确率', priority: 3 },
-    { key: 'ui_accuracy', label: 'UI 准确率', priority: 4 },
-    { key: 'ac_accuracy', label: 'AC 准确率', priority: 5 },
-    { key: 'av_accuracy', label: 'AV 准确率', priority: 6 },
-    { key: 'a_accuracy', label: 'A 准确率', priority: 7 },
-    { key: 'c_accuracy', label: 'C 准确率', priority: 8 },
-    { key: 'i_accuracy', label: 'I 准确率', priority: 9 },
-    { key: 'pr_accuracy', label: 'PR 准确率', priority: 10 }
+const overviewRows = computed<OverviewRow[]>(() =>
+  sortedScoreItems.value.map((item) => {
+    const selection = metricValue(item, 'valid_selection_score')
+    const accuracy = metricValue(item, 'valid_total_accuracy')
+    const epochCount = epochRows(item).length
+    const cvssRmse = metricValue(item, 'cvss_rmse')
+    const overallMacroF1 = metricValue(item, 'valid_selection_score')
+    const isLora = item.scheme === 'lora'
+    const extraLabel = isLora ? 'Overall Macro-F1' : 'CVSS RMSE'
+    const extraValue = isLora ? overallMacroF1 : cvssRmse
+    return {
+      scheme: item.scheme,
+      title: formatSchemeName(item.scheme),
+      summary: item.summary,
+      selectionText: formatMetric(selection, 4),
+      accuracyText: formatMetric(accuracy, 4),
+      epochText: `${epochCount}`,
+      extraLabel,
+      extraText: Number.isFinite(extraValue) ? formatMetric(extraValue, 4) : '-',
+    }
+  })
+)
+
+const academicMetricTables = computed<AcademicMetricTable[]>(() => {
+  const metrics = [
+    { key: 'valid_selection_score', label: 'Selection Score', direction: '高优', precision: 4 },
+    { key: 'valid_total_accuracy', label: 'Overall Accuracy', direction: '高优', precision: 4 },
+    { key: 'cwe_accuracy', label: 'CWE Accuracy', direction: '高优', precision: 4 },
+    { key: 'cwe_macro_f1', label: 'CWE Macro-F1', direction: '高优', precision: 4 },
+    { key: 'cwe_weighted_f1', label: 'CWE Weighted-F1', direction: '高优', precision: 4 },
+    { key: 'severity_accuracy', label: 'Severity Accuracy', direction: '高优', precision: 4 },
+    { key: 'severity_macro_f1', label: 'Severity Macro-F1', direction: '高优', precision: 4 },
+    { key: 'severity_weighted_f1', label: 'Severity Weighted-F1', direction: '高优', precision: 4 },
+    { key: 'cvss_mae', label: 'CVSS MAE', direction: '低优', precision: 4 },
+    { key: 'cvss_rmse', label: 'CVSS RMSE', direction: '低优', precision: 4 },
+    { key: 'av_accuracy', label: 'AV Accuracy', direction: '高优', precision: 4 },
+    { key: 'ac_accuracy', label: 'AC Accuracy', direction: '高优', precision: 4 },
+    { key: 'pr_accuracy', label: 'PR Accuracy', direction: '高优', precision: 4 },
+    { key: 'ui_accuracy', label: 'UI Accuracy', direction: '高优', precision: 4 },
+    { key: 's_accuracy', label: 'S Accuracy', direction: '高优', precision: 4 },
+    { key: 'c_accuracy', label: 'C Accuracy', direction: '高优', precision: 4 },
+    { key: 'i_accuracy', label: 'I Accuracy', direction: '高优', precision: 4 },
+    { key: 'a_accuracy', label: 'A Accuracy', direction: '高优', precision: 4 },
   ]
 
-  return rows
-    .map((item) => {
-      const rawValue = evaluation[item.key]
-      const value = typeof rawValue === 'number' ? rawValue : Number.NaN
-      return {
-        ...item,
-        value,
-        valueText: formatMetric(value)
-      }
-    })
-    .filter((item) => Number.isFinite(item.value))
-})
+  return sortedScoreItems.value.map((item) => {
+    const rows = metrics
+      .map((metric) => {
+        const value = metricValue(item, metric.key)
+        return {
+          key: metric.key,
+          label: metric.label,
+          direction: metric.direction,
+          valueText: Number.isFinite(value) ? formatMetric(value, metric.precision) : '-',
+        }
+      })
+      .filter((row) => row.valueText !== '-')
 
-const heroMetricRows = computed(() => {
-  const selection = metricRows.value.find((item) => item.key === 'valid_selection_score')
-  const total = metricRows.value.find((item) => item.key === 'valid_total_accuracy')
-  const cvssMean = metricRows.value.find((item) => item.key === 'valid_cvss_accuracy_mean')
-  const cweAccuracy = metricRows.value.find((item) => item.key === 'cwe_accuracy')
-  const supporting = [...metricRows.value]
-    .filter((item) => !['valid_selection_score', 'valid_total_accuracy', 'valid_cvss_accuracy_mean', 'cwe_accuracy'].includes(item.key))
-    .sort((left, right) => right.value - left.value || left.priority - right.priority)[0]
-
-  const rows: HeroMetricRow[] = []
-  for (const item of [selection, total, cvssMean, cweAccuracy || supporting]) {
-    if (item) {
-      rows.push({ key: item.key, label: item.label, valueText: item.valueText })
+    return {
+      scheme: item.scheme,
+      title: formatSchemeName(item.scheme),
+      rows,
     }
+  })
+})
+
+const schemeTables = computed<TableRow[]>(() =>
+  sortedScoreItems.value.map((item) => {
+    const rows = epochRows(item)
+    const bestEpoch = bestEpochOf(rows)?.epoch ?? null
+    const latestEpoch = latestEpochOf(rows)?.epoch ?? null
+    const enhanced = rows.map((row) => ({
+      ...row,
+      isBest: row.epoch === bestEpoch,
+      isLatest: row.epoch === latestEpoch,
+    }))
+    return {
+      scheme: item.scheme,
+      title: formatSchemeName(item.scheme),
+      summary: tableSummary(rows),
+      rows: enhanced,
+    }
+  })
+)
+
+function metricValue(item: ProfileScoreItem | null | undefined, key: string) {
+  const raw = item?.evaluation?.[key]
+  return typeof raw === 'number' ? raw : Number.NaN
+}
+
+function epochRows(item: ProfileScoreItem | null | undefined): ProfileEpochScore[] {
+  const rows = item?.training_epochs?.length ? item.training_epochs : (item?.component_scores?.[0]?.epochs || [])
+  return [...rows].sort((left, right) => left.epoch - right.epoch)
+}
+
+function bestEpochOf(rows: ProfileEpochScore[]) {
+  if (!rows.length) {
+    return null
   }
-  return rows
-})
+  return rows.reduce((best, current) =>
+    selectionValue(current) > selectionValue(best) ? current : best
+  )
+}
 
-const trainingEpochRows = computed(() => {
-  const trainingEpochs = loraItem.value?.training_epochs?.length
-    ? loraItem.value.training_epochs
-    : loraItem.value?.component_scores?.[0]?.epochs || []
+function latestEpochOf(rows: ProfileEpochScore[]) {
+  if (!rows.length) {
+    return null
+  }
+  return rows[rows.length - 1] || null
+}
 
-  return [...trainingEpochs].sort((left, right) => left.epoch - right.epoch)
-})
+function selectionValue(row: ProfileEpochScore | null | undefined) {
+  return Number(row?.valid_selection_score ?? row?.valid_total_accuracy ?? Number.NaN)
+}
 
-const trainingEpochTableRows = computed(() => {
-  const bestEpoch = bestEpochRow.value?.epoch ?? null
-  const latestEpoch = latestEpochRow.value?.epoch ?? null
+function tableSummary(rows: ProfileEpochScore[]) {
+  if (!rows.length) {
+    return '暂无轮次明细'
+  }
+  const best = bestEpochOf(rows)
+  const latest = latestEpochOf(rows)
+  const bestText = best ? `峰值 E${best.epoch}` : '无峰值'
+  const latestText = latest ? `末轮 E${latest.epoch}` : '无末轮'
+  return `共 ${rows.length} 轮 · ${bestText} · ${latestText}`
+}
 
-  return trainingEpochRows.value.map((item) => ({
-    ...item,
-    isBest: item.epoch === bestEpoch,
-    isLatest: item.epoch === latestEpoch
-  }))
-})
+function formatSchemeName(scheme: string) {
+  if (scheme === 'full') {
+    return 'FULL 全量三任务'
+  }
+  if (scheme === 'lora') {
+    return 'LoRA 八向量'
+  }
+  return scheme.toUpperCase()
+}
 
 function getEpochRowClassName({ row }: { row: { isBest?: boolean; isLatest?: boolean } }) {
   if (row.isBest) {
@@ -225,305 +354,115 @@ function getEpochRowClassName({ row }: { row: { isBest?: boolean; isLatest?: boo
   return ''
 }
 
-const selectedScore = computed(() =>
-  getSelectionScore(loraItem.value?.evaluation?.valid_selection_score, loraItem.value?.evaluation?.valid_total_accuracy)
-)
-const totalAccuracy = computed(() => Number(loraItem.value?.evaluation?.valid_total_accuracy ?? 0))
-const cvssMeanAccuracy = computed(() => Number(loraItem.value?.evaluation?.valid_cvss_accuracy_mean ?? 0))
-
-const bestEpochRow = computed(() => {
-  if (!trainingEpochRows.value.length) {
-    return null
+function renderComparisonChart() {
+  if (!overviewRows.value.length) {
+    comparisonChart.clear()
+    return
   }
 
-  return trainingEpochRows.value.reduce((best, current) => {
-    return getSelectionScore(current.valid_selection_score, current.valid_total_accuracy) > getSelectionScore(best.valid_selection_score, best.valid_total_accuracy)
-      ? current
-      : best
-  })
-})
-
-const latestEpochRow = computed(() => {
-  if (!trainingEpochRows.value.length) {
-    return null
-  }
-
-  return trainingEpochRows.value[trainingEpochRows.value.length - 1] || null
-})
-
-const snapshotMetricRows = computed(() => {
-  const latestScore = getSelectionScore(latestEpochRow.value?.valid_selection_score, latestEpochRow.value?.valid_total_accuracy)
-  const scoreGap = Math.max(0, selectedScore.value - latestScore)
-  const bestScore = bestEpochRow.value
-    ? getSelectionScore(bestEpochRow.value.valid_selection_score, bestEpochRow.value.valid_total_accuracy)
-    : 0
-  const epochCount = trainingEpochRows.value.length
-
-  return [
-    {
-      key: 'latest',
-      label: '末轮分数',
-      valueText: formatMetric(latestScore, 4),
-      note: latestEpochRow.value ? `E${latestEpochRow.value.epoch}` : '暂无末轮'
-    },
-    {
-      key: 'gap',
-      label: '稳定波动',
-      valueText: formatMetric(scoreGap, 4),
-      note: '峰值与末轮差值'
-    },
-    {
-      key: 'best-epoch',
-      label: '最佳轮次',
-      valueText: bestEpochRow.value ? `E${bestEpochRow.value.epoch}` : '-',
-      note: bestEpochRow.value ? formatMetric(bestScore, 4) : '无峰值'
-    },
-    {
-      key: 'epochs',
-      label: '训练轮次',
-      valueText: `${epochCount} 轮`,
-      note: latestEpochRow.value ? `末轮 E${latestEpochRow.value.epoch}` : '暂无轮次'
-    }
+  const metricDefs = [
+    { label: 'Selection', key: 'valid_selection_score' },
+    { label: 'Overall Acc', key: 'valid_total_accuracy' },
+    { label: 'CWE Macro-F1', key: 'cwe_macro_f1' },
+    { label: 'Severity Macro-F1', key: 'severity_macro_f1' },
+    { label: 'AV Acc', key: 'av_accuracy' },
+    { label: 'PR Acc', key: 'pr_accuracy' },
   ]
-})
 
-const tableSummaryText = computed(() => {
-  const total = trainingEpochRows.value.length
-  if (!total) {
-    return '暂无轮次明细'
-  }
-
-  const bestText = bestEpochRow.value ? `峰值 E${bestEpochRow.value.epoch}` : '无峰值'
-  const latestText = latestEpochRow.value ? `末轮 E${latestEpochRow.value.epoch}` : '无末轮'
-  return `共 ${total} 轮 · ${bestText} · ${latestText}`
-})
-
-const snapshotSummaryText = computed(() => {
-  if (!trainingEpochRows.value.length) {
-    return '暂无训练轮次'
-  }
-
-  const latestScore = getSelectionScore(latestEpochRow.value?.valid_selection_score, latestEpochRow.value?.valid_total_accuracy)
-  const gap = Math.max(0, selectedScore.value - latestScore)
-  return `峰值 ${formatMetric(selectedScore.value, 4)} · 末轮 ${formatMetric(latestScore, 4)} · 波动 ${formatMetric(gap, 4)}`
-})
-
-const trainingHistoryHint = computed(() => {
-  if (!loraItem.value) {
-    return '暂无数据'
-  }
-  if (loraItem.value.training_history_available) {
-    return loraItem.value.training_history_summary || '已加载训练轮次'
-  }
-  return '仅保留摘要'
-})
-
-const hasEpochTrend = computed(() => {
-  return trainingEpochRows.value.length > 0
-})
-
-function getSelectionScore(selectionScore?: number | null, totalScore?: number | null) {
-  return Number(selectionScore ?? totalScore ?? 0)
-}
-
-function renderSnapshotChart() {
-  if (!loraItem.value) {
-    snapshotChart.clear()
-    return
-  }
-
-  snapshotChart.setOptions({
-    tooltip: {
-      trigger: 'item'
+  comparisonChart.setOptions({
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    legend: { top: 0, type: 'scroll' },
+    grid: { left: 16, right: 16, top: 28, bottom: 16, containLabel: true },
+    xAxis: { type: 'category', data: metricDefs.map((item) => item.label) },
+    yAxis: {
+      type: 'value',
+      min: 0,
+      max: 1,
+      axisLabel: { formatter: (value: number) => value.toFixed(2) },
     },
-    series: [
-      {
-        type: 'gauge',
-        min: 0,
-        max: 100,
-        startAngle: 210,
-        endAngle: -30,
-        radius: '92%',
-        progress: {
-          show: true,
-          width: 16
-        },
-        axisLine: {
-          lineStyle: {
-            width: 16,
-            color: [
-              [0.6, 'rgba(206, 72, 47, 0.55)'],
-              [0.8, 'rgba(245, 160, 65, 0.65)'],
-              [1, 'rgba(30, 136, 210, 0.75)']
-            ]
-          }
-        },
-        axisTick: {
-          show: false
-        },
-        splitLine: {
-          length: 14,
-          lineStyle: {
-            color: 'rgba(54, 85, 108, 0.2)'
-          }
-        },
-        axisLabel: {
-          color: 'rgba(91, 118, 137, 0.8)',
-          distance: 6,
-          formatter: (value: number) => `${value}`
-        },
-        pointer: {
-          show: false
-        },
-        title: {
-          fontSize: 13,
-          color: 'rgba(91, 118, 137, 0.9)',
-          offsetCenter: [0, '58%']
-        },
-        detail: {
-          valueAnimation: true,
-          offsetCenter: [0, '22%'],
-          formatter: (value: number) => `${value.toFixed(1)}%`,
-          color: '#0f1f2d',
-          fontSize: 30,
-          fontWeight: 700
-        },
-        data: [
-          {
-            value: Number((selectedScore.value * 100).toFixed(2)),
-            name: '选优分数'
-          }
-        ]
-      }
-    ]
+    series: sortedScoreItems.value.map((item, index) => ({
+      name: formatSchemeName(item.scheme),
+      type: 'bar',
+      barMaxWidth: 28,
+      itemStyle: {
+        color: index === 0 ? '#1f7dc2' : '#57b6e6',
+      },
+      data: metricDefs.map((metric) => {
+        const value = metricValue(item, metric.key)
+        return Number.isFinite(value) ? value : null
+      }),
+    })),
   })
 }
 
-function renderHistoryChart() {
-  if (!trainingEpochRows.value.length) {
-    historyChart.clear()
+function renderSingleTrendChart(item: ProfileScoreItem | null, chart: ReturnType<typeof useEChart>) {
+  if (!item) {
+    chart.clear()
     return
   }
 
-  historyChart.setOptions({
-    grid: {
-      left: 18,
-      right: 18,
-      top: 16,
-      bottom: 18,
-      containLabel: true
+  const rows = epochRows(item)
+  const epochs = rows.map((row) => row.epoch)
+  if (!epochs.length) {
+    chart.clear()
+    return
+  }
+
+  const primaryColor = item.scheme === 'full' ? '#1f7dc2' : '#57b6e6'
+  const secondaryColor = item.scheme === 'full' ? '#2d9fd6' : '#89c8ec'
+
+  chart.setOptions({
+    tooltip: { trigger: 'axis', axisPointer: { type: 'line' } },
+    legend: { top: 0, type: 'scroll' },
+    grid: { left: 16, right: 16, top: 28, bottom: 16, containLabel: true },
+    xAxis: { type: 'category', data: epochs.map((epoch) => `E${epoch}`) },
+    yAxis: {
+      type: 'value',
+      min: 0,
+      max: 1,
+      axisLabel: { formatter: (value: number) => value.toFixed(2) },
     },
-    tooltip: {
-      trigger: 'axis',
-      axisPointer: { type: 'line' }
-    },
-    legend: {
-      top: 0,
-      type: 'scroll'
-    },
-    xAxis: {
-      type: 'category',
-      data: trainingEpochRows.value.map((item) => String(item.epoch)),
-      axisLabel: {
-        margin: 10
-      },
-      splitLine: {
-        lineStyle: {
-          color: 'rgba(54, 85, 108, 0.12)'
-        }
-      }
-    },
-    yAxis: [
+    series: [
       {
-        type: 'value',
-        min: 0,
-        max: 1,
-        axisLabel: {
-          formatter: (value: number) => value.toFixed(2)
-        },
-        splitLine: {
-          lineStyle: {
-            color: 'rgba(54, 85, 108, 0.12)'
-          }
-        }
+        name: 'Selection',
+        type: 'line',
+        smooth: true,
+        symbolSize: 6,
+        lineStyle: { width: 3, color: primaryColor },
+        data: rows.map((row) => {
+          const score = selectionValue(row)
+          return Number.isFinite(score) ? score : null
+        }),
       },
       {
-        type: 'value',
-        min: 0,
-        axisLabel: {
-          formatter: (value: number) => formatMetric(value, 2)
-        },
-        splitLine: {
-          show: false
-        }
-      }
+        name: 'Accuracy',
+        type: 'line',
+        smooth: true,
+        symbolSize: 6,
+        lineStyle: { width: 2, type: 'dashed', color: secondaryColor },
+        data: rows.map((row) => {
+          const score = Number(row.valid_total_accuracy ?? Number.NaN)
+          return Number.isFinite(score) ? score : null
+        }),
+      },
     ],
-    series: [
-      {
-        name: '选优分数',
-        type: 'line',
-        smooth: true,
-        symbolSize: 6,
-        data: trainingEpochRows.value.map((item) => item.valid_selection_score ?? null),
-        itemStyle: {
-          color: '#177fbf'
-        },
-        lineStyle: {
-          width: 3
-        },
-        areaStyle: {
-          color: 'rgba(23, 127, 191, 0.1)'
-        }
-      },
-      {
-        name: '综合准确率',
-        type: 'line',
-        smooth: true,
-        symbolSize: 6,
-        data: trainingEpochRows.value.map((item) => item.valid_total_accuracy ?? null),
-        lineStyle: {
-          width: 3,
-          color: '#2ea0d4'
-        }
-      },
-      {
-        name: 'CVSS 平均准确率',
-        type: 'line',
-        smooth: true,
-        symbolSize: 6,
-        data: trainingEpochRows.value.map((item) => item.valid_cvss_accuracy_mean ?? null),
-        lineStyle: {
-          width: 3,
-          color: '#57b6e6'
-        }
-      },
-      {
-        name: '训练损失',
-        type: 'line',
-        yAxisIndex: 1,
-        smooth: true,
-        symbolSize: 6,
-        data: trainingEpochRows.value.map((item) => item.train_loss ?? null),
-        lineStyle: {
-          width: 2,
-          type: 'dashed',
-          color: '#8b9fb1'
-        }
-      }
-    ]
   })
+}
+
+function renderTrendCharts() {
+  renderSingleTrendChart(fullItem.value, fullTrendChart)
+  renderSingleTrendChart(loraItem.value, loraTrendChart)
 }
 
 async function renderCharts() {
   await nextTick()
-  renderSnapshotChart()
-  renderHistoryChart()
+  renderComparisonChart()
+  renderTrendCharts()
 }
 
 async function loadScores() {
   loading.value = true
   errorMessage.value = null
-
   try {
     const response = await getProfileScores()
     scoreItems.value = response.items
@@ -548,14 +487,14 @@ onMounted(() => {
 })
 
 watch(
-  [loading, snapshotMetricRows, trainingEpochRows],
+  [loading, sortedScoreItems, academicMetricTables],
   () => {
-    if (loading.value || !loraItem.value) {
+    if (loading.value) {
       return
     }
     void renderCharts()
   },
-  { deep: true }
+  { deep: true },
 )
 </script>
 
@@ -565,10 +504,16 @@ watch(
   gap: 14px;
 }
 
-.hero-card {
+.hero-card,
+.metric-card,
+.chart-card,
+.detail-card,
+.explain-card {
+  padding: 16px;
   display: grid;
-  gap: 16px;
-  padding: 20px;
+  gap: 12px;
+  border-radius: 16px;
+  overflow: hidden;
 }
 
 .hero-head {
@@ -580,7 +525,7 @@ watch(
 
 .hero-copy {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
 .hero-copy__eyebrow {
@@ -597,67 +542,64 @@ watch(
   font-size: clamp(22px, 3vw, 30px);
 }
 
-.hero-copy p {
-  margin: 0;
-  color: var(--text-main);
-  line-height: 1.7;
-  max-width: 68ch;
-}
-
 .hero-copy__lede {
-  max-width: 58ch;
+  margin: 0;
   color: var(--text-muted);
   font-size: 13px;
+  line-height: 1.7;
 }
 
-.hero-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.hero-metric {
+.scheme-overview {
   display: grid;
-  gap: 5px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.scheme-card {
+  display: grid;
+  gap: 8px;
   padding: 12px;
   border-radius: 14px;
   border: 1px solid var(--line-soft);
   background: rgba(255, 255, 255, 0.74);
 }
 
-.hero-metric span {
+.scheme-card header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.scheme-card p {
+  margin: 0;
   color: var(--text-muted);
   font-size: 12px;
+  line-height: 1.5;
 }
 
-.hero-metric strong {
-  color: var(--text-strong);
-  font-size: 18px;
-}
-
-.hero-summary-grid {
+.scheme-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
-.hero-dashboard {
+.scheme-metrics article {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(260px, 0.8fr);
-  gap: 12px;
-  align-items: stretch;
+  gap: 3px;
+  border-radius: 10px;
+  padding: 8px;
+  border: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.75);
 }
 
-.hero-focus {
-  padding: 16px;
-  display: grid;
-  gap: 12px;
+.scheme-metrics span {
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
-.chart-card {
-  padding: 16px;
-  display: grid;
-  gap: 12px;
+.scheme-metrics strong {
+  color: var(--text-strong);
+  font-size: 15px;
 }
 
 .panel-head {
@@ -684,112 +626,56 @@ watch(
   line-height: 1.6;
 }
 
-.panel-tip {
-  color: var(--text-muted);
-  font-size: 12px;
-  white-space: nowrap;
+.academic-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.score-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.trend-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.table-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
 }
 
 .chart-wrap {
   border-radius: 14px;
   border: 1px solid var(--line-soft);
   background: rgba(255, 255, 255, 0.66);
+  overflow: hidden;
 }
 
-.chart-wrap--line {
-  min-height: 300px;
-}
-
-.chart-wrap--snapshot {
-  min-height: 280px;
-  display: grid;
-  gap: 10px;
-}
-
-.snapshot-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
-  gap: 12px;
-  align-items: stretch;
-}
-
-.snapshot-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.snapshot-grid--stacked {
-  grid-template-columns: 1fr;
-  align-content: start;
-}
-
-.snapshot-item {
-  display: grid;
-  gap: 5px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--line-soft);
-  background: rgba(255, 255, 255, 0.72);
-}
-
-.snapshot-item span {
-  color: var(--text-muted);
+.trend-head {
+  padding: 8px 12px;
   font-size: 12px;
-}
-
-.snapshot-item strong {
-  color: var(--text-strong);
-  font-size: 18px;
-}
-
-.snapshot-item small {
   color: var(--text-muted);
-  font-size: 11px;
-}
-
-.snapshot-foot {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.6;
-  text-align: center;
+  border-bottom: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.82);
 }
 
 .chart {
   width: 100%;
-  height: 340px;
+  height: 320px;
 }
 
 .chart--line {
-  height: 300px;
+  height: 320px;
 }
 
-.chart--snapshot {
-  height: 260px;
-}
-
-.score-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
-  gap: 14px;
-}
-
-.detail-card {
-  padding: 16px;
-  display: grid;
-  gap: 12px;
-}
-
-.epoch-cell {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-
-.muted-metric {
-  color: var(--text-muted);
+.chart--bar {
+  height: 320px;
 }
 
 .score-table {
@@ -804,17 +690,13 @@ watch(
   overflow: hidden;
 }
 
+.score-table :deep(.el-table) {
+  border-radius: 14px;
+  overflow: hidden;
+}
+
 .score-table :deep(.el-table__header th) {
   font-weight: 600;
-}
-
-.score-table :deep(.el-table__row td) {
-  padding-top: 12px;
-  padding-bottom: 12px;
-}
-
-.score-table :deep(.el-table__body tr:hover > td) {
-  background-color: rgba(23, 127, 191, 0.05) !important;
 }
 
 .score-table :deep(.best-row) {
@@ -825,76 +707,34 @@ watch(
   box-shadow: inset 3px 0 0 rgba(46, 160, 212, 0.6);
 }
 
-.detail-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.detail-item {
-  display: grid;
-  gap: 10px;
-  padding: 12px;
-  border-radius: 14px;
-  border: 1px solid var(--line-soft);
-  background: rgba(255, 255, 255, 0.74);
-}
-
-.detail-item__head {
+.epoch-cell {
   display: flex;
-  justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px;
   align-items: center;
 }
 
-.detail-item__head strong {
-  color: var(--text-strong);
+.muted-metric {
+  color: var(--text-muted);
+}
+
+.explain-card p {
+  margin: 0;
+  color: var(--text-main);
+  line-height: 1.7;
   font-size: 13px;
 }
 
-.detail-item__head span {
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.detail-item__bar {
-  height: 10px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: rgba(54, 85, 108, 0.15);
-}
-
-.detail-item__bar-fill {
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #185e95, #2ea0d4);
-}
-
-.detail-item__meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.detail-item__meta span {
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-@media (max-width: 1120px) {
-  .hero-card {
-    gap: 14px;
-  }
-
-  .hero-dashboard,
+@media (max-width: 1200px) {
+  .academic-grid,
+  .scheme-overview,
   .score-grid,
-  .snapshot-layout,
-  .detail-list {
+  .table-grid,
+  .trend-grid {
     grid-template-columns: 1fr;
   }
 
-  .hero-summary-grid {
+  .scheme-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -905,30 +745,12 @@ watch(
     align-items: flex-start;
   }
 
-  .hero-summary-grid {
+  .scheme-metrics {
     grid-template-columns: 1fr;
-  }
-
-  .snapshot-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .panel-head {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .panel-tip {
-    white-space: normal;
   }
 
   .chart {
     height: 300px;
-  }
-
-  .chart-wrap--bar,
-  .chart-wrap--line {
-    min-height: 300px;
   }
 }
 </style>

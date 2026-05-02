@@ -1,6 +1,7 @@
 # Python cache
 **/__pycache__/
 *.py[cod]
+paper/
 
 # Local environment files
 .env
@@ -16,11 +17,14 @@ CVSS-BERT-System/frontend/dist/
 .github/
 
 # Pretrained base models
-CVSS-BERT-Model/bert-classifier/bert-base-multilingual-cased/
-CVSS-BERT-Model/bert-classifier/bert-base-uncased-cve/
+CVSS-BERT-Models/bert-fullfinetune-train/training/bert-pre-trained-model/bert-base-uncased/
+CVSS-BERT-Models/bert-fullfinetune-train/training/outputs/saved_model/bert-base-uncased-new/
+CVSS-BERT-Models/bert-lora-train/training/bert-pre-trained-model/bert-base-uncased-new/
+CVSS-BERT-Models/bert-lora-train/training/outputs/saved_model/bert-lora-cvss-model/
 
-# NVD dataset archives
-CVSS-BERT-Model/nvd-datasets/*.zip
+# dataset archives
+CVSS-BERT-Models/bert-fullfinetune-train/data/processed/*
+CVSS-BERT-Models/bert-lora-train/data/processed/*
 
 # Common runtime outputs
 *.log

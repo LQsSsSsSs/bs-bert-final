@@ -1,15 +1,15 @@
-<h1 align="center">BERT-PEFT</h1>
+﻿<h1 align="center">BERT-PEFT</h1>
 
 <div align="center">
 
-<p><strong>🔎 面向漏洞描述文本的 CVSS 多任务预测系统</strong></p>
+<p><strong>🔎 面向漏洞描述的 CVSS 多任务预测系统</strong></p>
 <p>🧩 数据处理 · 模型训练 · 在线推理 · 训练任务管理</p>
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)
 ![Vue](https://img.shields.io/badge/Vue-3-42B883?logo=vuedotjs&logoColor=white)
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?logo=mysql&logoColor=white)
-![LoRA](https://img.shields.io/badge/Training-LoRA-orange)
+![Training](https://img.shields.io/badge/Training-FULL%20%2B%20LoRA-orange)
 
 </div>
 
@@ -18,19 +18,18 @@
 
 | 维度 | 内容 |
 | --- | --- |
-| 研究题目 | 基于 BERT 的漏洞描述自动分类与严重性预测 |
-| 默认方案 | 单基底 LoRA 微调（bert-base-uncased-cve） |
+| 研究题目 | 基于 BERT 的漏洞描述分类与严重性预测 |
+| 模型层方案 | FULL 全量三任务微调 + LoRA 八向量微调 |
+| 预测形态 | 系统层双模型联合预测（FULL + LoRA） |
 | 服务形态 | FastAPI 后端 + Vue 3 前端 + MySQL 日志 |
-| 复现范围 | 数据下载、清洗、训练、评估、上线验证 |
 
 ## ✨ 项目亮点
 
-- 🏗️ 双层架构：模型层（训练/评估）+ 系统层（服务/前端）解耦
-- ⚙️ 训练方案：基于 CVE 专项预训练模型的单基底 LoRA 微调，聚焦漏洞语义理解
-- 🎨 UI 优化：系统层前端界面进行了深度优化，提供更直观的数据大盘与训练监控
-- 🚀 工程化复现：从 NVD 拉取到重训上线均可按命令复现
-- 📊 系统化运营：支持预测历史、训练状态与配置化管理
-- 🛡️ 预测稳健性：低质量/异常文本优先回退 `CWE-OTHER`，降低误命中具体 CWE
+- 🏗️ 双层架构：模型层（训练/评估）与系统层（服务/前端）解耦
+- ⚙️ 双方案训练：FULL 与 LoRA 流程严格独立（数据、YAML、训练、评估、保存）
+- 🔁 双模型推理：FULL 负责 CWE/严重性/分数头，LoRA 负责 CVSS 八向量
+- 📊 可观测性：提供评分总览、训练轨迹、历史记录与训练任务管理
+- 🚀 工程化复现：核心流程均可脚本化执行
 
 ## 🗂️ 目录导航
 
@@ -38,35 +37,32 @@
 - [2. 技术栈](#2-技术栈)
 - [3. 环境要求](#3-环境要求)
 - [4. 三分钟快速启动（推理演示）](#4-三分钟快速启动推理演示)
-- [5. 完整复现流程（从数据到重训）](#5-完整复现流程从数据到重训)
+- [5. 完整复现流程（双训练方案）](#5-完整复现流程双训练方案)
 - [6. 常用 API](#6-常用-api)
-- [7. 预测稳健性与回退策略](#7-预测稳健性与回退策略)
+- [7. 系统预测流程](#7-系统预测流程)
 - [8. 常见问题（FAQ）](#8-常见问题faq)
 - [9. 参考文档](#9-参考文档)
 
 ## 1. 📁 项目结构
 
 ```text
-bs-bert-final/
+bs-bert-v4/
 ├─ requirements.txt
-├─ docs/                              # 项目全局文档（如进度汇报等）
-├─ CVSS-BERT-Model/                   # 模型训练与数据处理
-│  ├─ configs/                        # 训练配置文件
-│  ├─ data/                           # 处理后的数据集与状态
-│  ├─ data_processing/                # 数据清洗与预处理脚本
-│  ├─ docs/                           # 模型层专属文档
-│  ├─ model_training/                 # 训练工作流（双基座训练、评估）
-│  ├─ nvd-datasets/                   # NVD 原始数据下载目录
-│  └─ bert-classifier/                # 预训练基座与微调产物
-│     ├─ bert-base-multilingual-cased/# 预训练基座：多语言 (已弃用)
-│     ├─ bert-base-uncased-cve/       # 预训练基座：CVE 专项 (当前唯一基座)
-│     └─ profiles/lora/               # 默认单基底 LoRA 产物目录
-└─ CVSS-BERT-System/                  # 系统服务
+├─ CVSS-BERT-Models/                  # 新模型层
+│  ├─ README.md
+│  ├─ bert-fullfinetune-train/        # FULL 三任务训练方案
+│  │  ├─ data/
+│  │  ├─ scripts/
+│  │  └─ training/
+│  └─ bert-lora-train/                # LoRA 八向量训练方案
+│     ├─ data/
+│     ├─ scripts/
+│     └─ training/
+└─ CVSS-BERT-System/                  # 系统层
    ├─ main.py                         # 后端启动入口
    ├─ predictor_service.py            # 推理服务封装
-   ├─ .env.example                    # 环境变量模板
+   ├─ .env                            # 环境变量
    ├─ sql/init_bert_logs.sql          # 数据库初始化脚本
-   ├─ docs/                           # 系统层架构与运行规范文档
    ├─ app/                            # FastAPI 后端（路由、服务、数据库模型）
    └─ frontend/                       # Vue 3 前端界面（Vite + Element Plus）
 ```
@@ -76,7 +72,7 @@ bs-bert-final/
 | 层级 | 技术 |
 | --- | --- |
 | 模型训练 | PyTorch, Transformers, PEFT(LoRA), scikit-learn |
-| 数据处理 | pandas, NVD 2.0 JSON ZIP |
+| 数据处理 | pandas, NVD/CVE JSON ZIP |
 | 后端服务 | FastAPI, SQLAlchemy, Pydantic, Uvicorn |
 | 前端界面 | Vue 3, Vite, Element Plus, ECharts |
 | 数据存储 | MySQL 8.0 |
@@ -106,31 +102,17 @@ conda install -n cvss-bert-peft -c conda-forge nodejs=20 -y
 
 ## 4. ⚡ 三分钟快速启动（推理演示）
 
-> 适用于“先跑起来看效果”：直接使用仓库已有 LoRA 产物。
+> 用于快速验证：直接使用模型层已导出的 `saved_model` 产物。
 
 ### Step 1. 🔧 配置系统环境变量
 
-```bash
-cd CVSS-BERT-System
-copy .env.example .env
-```
-
-至少确认以下键：
+在 `CVSS-BERT-System/.env` 中确认以下配置：
 
 - `DATABASE_URL=mysql+pymysql://username:password@127.0.0.1:3306/bert_system?charset=utf8mb4`
 - `DEFAULT_TRAINING_METHOD=lora`
-- `ENABLED_TRAINING_METHODS=lora`
+- `ENABLED_TRAINING_METHODS=lora`（如需双方案切换可改为 `lora,full`）
 - `TRAINING_CONDA_ENV=cvss-bert-peft`
-- `NVD_DIR=../CVSS-BERT-Model/nvd-datasets`
-
-与 CWE 预测稳健性相关的关键参数（建议先用默认值）：
-
-- `CWE_MIN_TEXT_TOKENS=8`
-- `CWE_MIN_ALPHA_RATIO=0.35`
-- `CWE_MIN_UNIQUE_TOKEN_RATIO=0.45`
-- `CWE_MIN_CLASSIFIER_SCORE=0.18`
-- `CWE_MIN_RETRIEVAL_SIMILARITY=0.10`
-- `CWE_MIN_ACCEPTANCE_SCORE=0.33`
+- `NVD_DIR=../CVSS-BERT-Models/bert-lora-train/data/raw`
 
 ### Step 2. 🗃️ 初始化数据库
 
@@ -159,7 +141,7 @@ npm install
 npm run dev
 ```
 
-前端地址: http://127.0.0.1:5173
+前端地址：http://127.0.0.1:5173
 
 ### Step 5. ✅ 最小验证
 
@@ -169,83 +151,75 @@ curl http://127.0.0.1:8000/api/profiles
 curl -X POST http://127.0.0.1:8000/api/predict \
   -H "Content-Type: application/json" \
   -d "{\"description\":\"A remote attacker can execute arbitrary code due to input validation failure.\",\"training_method\":\"lora\"}"
-
-# 异常/噪声文本验证（预期更容易回退为 CWE-OTHER）
-curl -X POST http://127.0.0.1:8000/api/predict \
-  -H "Content-Type: application/json" \
-  -d "{\"description\":\"@@@### 12345 qqqq zzzz lorem ipsum ???\",\"training_method\":\"lora\"}"
 ```
 
-## 5. 🧬 完整复现流程（从数据到重训）
+## 5. 🧬 完整复现流程（双训练方案）
 
-> 适用于“论文/实验复现”与“重新训练新模型”。
+> 适用于论文复现与重新训练。
 
-### 5.1 📥 下载 NVD 2.0 数据
+### 5.1 FULL 全量三任务微调（独立流程）
+
+在 `CVSS-BERT-Models/bert-fullfinetune-train` 目录执行：
 
 ```bash
-cd CVSS-BERT-Model
-conda activate cvss-bert-peft
-python nvd-datasets/fetch_nvdcve_dataset.py --start-year 2015 --end-year 2025
+# 1) 数据处理
+powershell -ExecutionPolicy Bypass -File scripts/data/run_data_pipeline.ps1
+
+# 2) 修改配置
+# training/configs/experiment_fullfinetune_base.yaml
+
+# 3) 训练
+powershell -ExecutionPolicy Bypass -File scripts/bert_base/train.ps1 -Config training/configs/experiment_fullfinetune_base.yaml -AutoLossWeights
+
+# 4) 评估
+powershell -ExecutionPolicy Bypass -File scripts/bert_base/eval.ps1 -Config training/configs/experiment_fullfinetune_base.yaml -AllowOverwrite
+
+# 5) 保存模型
+$env:PYTHONPATH='training/src'
+python -m cvss_bert.training.export_saved_model `
+  --config training/configs/experiment_fullfinetune_base.yaml `
+  --output-dir training/outputs/saved_model/bert-base-uncased-new `
+  --allow-overwrite
 ```
 
-默认输出目录：`CVSS-BERT-Model/nvd-datasets/`
+模型产物目录：
 
-### 5.2 🧹 清洗数据并生成训练集 CSV
+- `CVSS-BERT-Models/bert-fullfinetune-train/training/outputs/saved_model/bert-base-uncased-new`
+
+### 5.2 LoRA 八向量微调（独立流程）
+
+在 `CVSS-BERT-Models/bert-lora-train` 目录执行：
 
 ```bash
-python data_processing/process_data.py \
-  --nvd-dir nvd-datasets \
-  --start-year 2015 \
-  --end-year 2025 \
-  --output data/nvd_cvss_data.csv
+# 1) 数据处理
+powershell -ExecutionPolicy Bypass -File scripts/data/run_data_pipeline.ps1
+
+# 2) 修改配置
+# training/configs/experiment_lora_new.yaml
+
+# 3) 训练
+powershell -ExecutionPolicy Bypass -File scripts/bert_new_lora/train.ps1 -Config training/configs/experiment_lora_new.yaml -UseRecommendedLossWeights
+
+# 4) 评估
+powershell -ExecutionPolicy Bypass -File scripts/bert_new_lora/eval.ps1 -Config training/configs/experiment_lora_new.yaml -UseRecommendedLossWeights -AllowOverwrite
+
+# 5) 保存模型
+$env:PYTHONPATH='training/src'
+python -m cvss_bert.training.export_saved_model `
+  --config training/configs/experiment_lora_new.yaml `
+  --output-dir training/outputs/saved_model/bert-lora-cvss-model `
+  --allow-overwrite
 ```
 
-### 5.3 🏋️ 训练单基底 LoRA 模型
+模型产物目录：
 
-```bash
-python -m model_training.train_model \
-  --config configs/lora.yaml \
-  --data-path data/nvd_cvss_data.csv \
-  --profile-dir bert-classifier/profiles/lora
-```
+- `CVSS-BERT-Models/bert-lora-train/training/outputs/saved_model/bert-lora-cvss-model`
 
-关键产物：
+### 5.3 当前数据处理默认参数（以脚本为准）
 
-- `CVSS-BERT-Model/bert-classifier/profiles/lora/metadata.json`
-- `CVSS-BERT-Model/bert-classifier/profiles/lora/training_history.json`
-- `CVSS-BERT-Model/bert-classifier/profiles/lora/cwe_prototypes.pt`
-- `CVSS-BERT-Model/bert-classifier/profiles/lora/model_state.pt`
-- `CVSS-BERT-Model/bert-classifier/profiles/lora/tokenizer/`
-
-### 5.4 📈 评估模型
-
-```bash
-python -m model_training.evaluate \
-  --config configs/lora.yaml \
-  --profile-dir bert-classifier/profiles/lora \
-  --data-path data/nvd_cvss_data.csv
-```
-
-评估结果文件：`CVSS-BERT-Model/bert-classifier/profiles/lora/evaluation.json`
-
-### 5.5 🔄 系统层加载新产物
-
-系统默认读取：
-
-- `training_method = lora`
-- `profile_dir = CVSS-BERT-Model/bert-classifier/profiles/lora`
-
-沿用默认目录时，重启后端即可自动预热默认 predictor。
-
-### 5.6 📦 手动下载预训练基座
-
-训练前需要先把 `CVSS-BERT-Model/bert-classifier` 下的基座目录准备好，仓库默认不跟踪这些预训练权重文件。
-
-当前系统仅需下载 CVE 专项基座：
-- `CVSS-BERT-Model/bert-classifier/bert-base-uncased-cve/`
-  - 来源：<https://huggingface.co/sushanrai/CVE_BERT_DMSV>
-
-建议做法是直接从 Hugging Face 下载对应模型文件后，解压或同步到上述目录中，确保训练脚本能够读取到本地基座模型路径。若目录为空，LoRA 训练和评估流程将无法正常启动。
+- FULL 默认：`MaxCweLabels=100`、`MinDescLen=5`
+- LoRA 默认：`MinDescLen=30`，且默认开启模板描述过滤与向量一致性过滤
+- 详细参数以各自 `scripts/data/run_data_pipeline.ps1` 为准
 
 ## 6. 🌐 常用 API
 
@@ -254,53 +228,31 @@ python -m model_training.evaluate \
 | GET | `/api/health` | 服务健康状态 |
 | GET | `/api/profiles` | 可用训练方案与默认方案 |
 | POST | `/api/predict` | 漏洞描述推理 |
-| GET | `/api/profile-scores` | 训练指标总览 |
+| POST | `/api/predict/{analysis_id}/stop` | 停止当前分析 |
+| GET | `/api/profile-scores` | 两套方案评分总览 |
+| GET | `/api/history` | 预测历史 |
+| GET | `/api/training/schemes` | 训练方案配置 |
 | GET | `/api/training/datasets` | 训练数据列表 |
-| POST | `/api/training/datasets/process` | 处理选中数据包 |
-| POST | `/api/training/jobs` | 发起训练任务 |
+| POST | `/api/training/datasets/process` | 执行数据处理 |
+| POST | `/api/training/jobs` | 发起训练/评估/导出任务 |
 | GET | `/api/training/jobs/current` | 当前训练任务状态 |
 | POST | `/api/training/jobs/{job_id}/stop` | 停止训练任务 |
 
-`/api/predict` 返回中与 CWE 相关的关键字段：
+## 7. 🔄 系统预测流程
 
-- `cwe.label`: 当前主预测 CWE（低置信度时可能回退为 `CWE-OTHER`）
-- `cwe_top3`: 候选 CWE 列表
-- `cwe_debug`: 调试信息（接受分数、文本质量门控、是否 rejected）
+系统层当前采用“双模型联合预测”：
 
-建议：生产环境默认保留 `cwe_debug`，便于排查“为何回退 OTHER”或“为何命中具体类”。
-
-## 7. 🛡️ 预测稳健性与回退策略
-
-系统层预测使用“分类器 + 检索 + 支持度 + 文本质量”联合门控，避免异常文本被误判为具体 CWE。
-
-### 7.1 回退机制
-
-当样本触发以下任意条件时，主标签将回退为 `CWE-OTHER`：
-
-- 文本质量不足（如 token 过少）
-- 综合接受分数低于阈值
-- 分类与检索信号都偏弱
-
-### 7.2 默认门槛（来自 `CVSS-BERT-System/.env.example`）
-
-- `CWE_MIN_TEXT_TOKENS=8`
-- `CWE_MIN_ALPHA_RATIO=0.35`
-- `CWE_MIN_UNIQUE_TOKEN_RATIO=0.45`
-- `CWE_MIN_CLASSIFIER_SCORE=0.18`
-- `CWE_MIN_RETRIEVAL_SIMILARITY=0.10`
-- `CWE_MIN_ACCEPTANCE_SCORE=0.33`
-
-### 7.3 调参建议
-
-- 想减少误命中：优先提高 `CWE_MIN_TEXT_TOKENS` 或 `CWE_MIN_ACCEPTANCE_SCORE`
-- 想减少过度回退：适度降低 `CWE_MIN_TEXT_TOKENS`，并观察 `cwe_debug.rejected` 占比
-- 每次调参后，至少使用“正常漏洞描述 + 噪声文本 + 极短文本”三类样本做回归
+1. 输入漏洞描述后执行文本规范化与可选翻译
+2. FULL 预测 CWE TopK、严重性与可选分数头
+3. LoRA 预测 CVSS v3.* 八向量（AV/AC/PR/UI/S/C/I/A）
+4. 组装 CVSS Vector 并融合输出 `vector/base_score/severity/cwe`
+5. 写入历史并返回 `cwe_debug`（含模型路径与时延等信息）
 
 ## 8. 🧭 常见问题（FAQ）
 
 ### Q1. 启动时报 DATABASE_URL 未配置
 
-检查 `CVSS-BERT-System/.env` 是否存在，并确认 `DATABASE_URL` 可连通 MySQL。
+确认 `CVSS-BERT-System/.env` 存在，且 `DATABASE_URL` 可连通 MySQL。
 
 ### Q2. 前端无法访问后端
 
@@ -308,21 +260,18 @@ python -m model_training.evaluate \
 - 确认前端 Vite 代理为 `/api -> http://localhost:8000`
 - 打开 http://127.0.0.1:8000/docs 验证后端
 
-### Q3. 训练显存不足或训练速度慢
+### Q3. 模型层训练启动命令在哪看
 
-优先调整 `CVSS-BERT-Model/configs/lora.yaml`：
+- 命令清单：`CVSS-BERT-Models/README.md`
+- 训练任务执行逻辑：`CVSS-BERT-System/app/services/training_manager.py`
 
-- `per_device_train_batch_size`
-- `gradient_accumulation_steps`
-- `max_length`
-- `num_train_epochs`
+### Q4. 为什么页面切换后会重复加载总览数据
 
-### Q4. Windows 下量化依赖报错
-
-本仓库默认 LoRA 路径可在 Windows 运行，且 `requirements.txt` 已对 Windows 条件排除 `bitsandbytes`。
+系统层前端已引入总览缓存（TTL=60s），60 秒内同页不重复请求评分数据。
 
 ## 9. 📚 参考文档
 
-- `CVSS-BERT-Model/docs/模型层训练说明.md`
-- `CVSS-BERT-System/docs/系统层运行说明.md`
-- `CVSS-BERT-System/docs/系统层架构规范.md`
+- `CVSS-BERT-Models/README.md`
+- `CVSS-BERT-System/app/services/training_manager.py`
+- `CVSS-BERT-System/app/services/vulnerability_predictor.py`
+- `CVSS-BERT-System/app/api/routes.py`

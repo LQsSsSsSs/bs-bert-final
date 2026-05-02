@@ -51,7 +51,7 @@
     <article class="surface-card history-table-card">
       <header class="panel-head">
         <h3>历史明细</h3>
-        <span class="panel-tip">仅展示 LoRA 记录</span>
+        <span class="panel-tip">展示 FULL 与 LoRA 全部记录</span>
       </header>
 
       <el-table :data="rows" border stripe size="small" table-layout="fixed">
