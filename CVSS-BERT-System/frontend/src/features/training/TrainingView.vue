@@ -36,7 +36,7 @@
       <header class="panel-head">
         <div class="panel-head__title">
           <span>Step 2</span>
-          <h3>LoRA 训练参数调整</h3>
+          <h3>单基底 LoRA 训练参数调整</h3>
         </div>
         <div class="panel-actions">
           <el-button size="small" :loading="savingConfig" @click="saveConfig">保存</el-button>
@@ -133,7 +133,7 @@
           <strong>{{ latestLossText }}</strong>
         </article>
         <article class="job-extra-card">
-          <span>最佳分数</span>
+          <span>最佳选优分数</span>
           <strong>{{ bestScoreText }}</strong>
         </article>
         <article class="job-extra-card">
@@ -218,8 +218,8 @@ const stageFlow = [
   { key: 'load_config', label: '配置加载', hint: '读取 LoRA 训练配置' },
   { key: 'split_data', label: '数据切分', hint: '构造训练与验证集' },
   { key: 'initialize', label: '模型初始化', hint: '初始化模型、优化器与调度器' },
-  { key: 'train', label: '模型训练', hint: '执行多轮训练并记录指标' },
-  { key: 'evaluate', label: '模型评估', hint: '评估验证集表现' },
+  { key: 'train', label: '模型训练', hint: '执行多轮训练并记录选优分数' },
+  { key: 'evaluate', label: '模型选优', hint: '按验证分数选择最佳模型' },
   { key: 'complete', label: '训练完成', hint: '保存最佳模型与产物信息' }
 ] as const
 

@@ -4,6 +4,8 @@ export type ProfileEpochScore = {
   epoch: number
   train_loss?: number | null
   valid_total_accuracy?: number | null
+  valid_cvss_accuracy_mean?: number | null
+  cwe_accuracy?: number | null
   cwe_macro_f1?: number | null
   valid_loss?: number | null
   valid_selection_score?: number | null
@@ -31,6 +33,7 @@ export type ProfileScoreItem = {
   evaluation: Record<string, number>
   training_history_available: boolean
   training_history_summary?: string | null
+  training_epochs: ProfileEpochScore[]
   component_scores: ProfileComponentScore[]
 }
 

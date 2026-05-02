@@ -4,7 +4,7 @@
       <div>
         <p class="hero-card__eyebrow">System Posture</p>
         <h3>漏洞风险运营台</h3>
-        <p>面向演示与生产调试的一体化界面，覆盖推理、评分、训练和历史追踪。</p>
+        <p>面向演示与生产调试的一体化界面，覆盖训练、评分、推理和历史追踪。</p>
       </div>
       <div class="hero-card__status">
         <span>API 状态</span>
@@ -23,7 +23,7 @@
       </article>
       <article class="surface-card kpi-item">
         <span>推荐工作流</span>
-        <strong>数据 -> 训练 -> 预测 -> 回溯</strong>
+        <strong>数据 -> 训练 -> 评分 -> 预测 -> 回溯</strong>
       </article>
     </div>
 
@@ -50,7 +50,7 @@
       <article class="surface-card visual-card">
         <header class="visual-card__head">
           <h4>系统链路成熟度</h4>
-          <span>数据 -> 训练 -> 预测 -> 回溯</span>
+          <span>数据 -> 训练 -> 评分 -> 预测 -> 回溯</span>
         </header>
         <div ref="workflowChartRef" class="chart"></div>
       </article>
@@ -119,6 +119,7 @@ const severityChartRef = severityChart.chartRef
 const workflowRows = [
   { stage: '数据资产', score: 90 },
   { stage: '模型训练', score: 86 },
+  { stage: '模型评分', score: 91 },
   { stage: '在线预测', score: 94 },
   { stage: '历史回溯', score: 88 }
 ]
@@ -130,11 +131,11 @@ const explanationRows: ExplanationRow[] = [
   },
   {
     title: '训练策略',
-    description: '当前默认训练方案为 LoRA 双基座融合，通过统一训练与推理档案保证可复现。'
+    description: '当前默认训练方案为单基底 LoRA 微调，训练产物、评分结果和推理档案保持统一。'
   },
   {
     title: '运行边界',
-    description: '预测、评分、训练、历史四个模块共享同一后端接口与环境配置，避免配置漂移。'
+    description: '训练、评分、预测、历史四个模块共享同一后端接口与环境配置，避免配置漂移。'
   }
 ]
 

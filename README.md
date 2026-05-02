@@ -19,14 +19,15 @@
 | 维度 | 内容 |
 | --- | --- |
 | 研究题目 | 基于 BERT 的漏洞描述自动分类与严重性预测 |
-| 默认方案 | LoRA 双基座融合（multilingual + cve 专项） |
+| 默认方案 | 单基底 LoRA 微调（bert-base-uncased-cve） |
 | 服务形态 | FastAPI 后端 + Vue 3 前端 + MySQL 日志 |
 | 复现范围 | 数据下载、清洗、训练、评估、上线验证 |
 
 ## ✨ 项目亮点
 
 - 🏗️ 双层架构：模型层（训练/评估）+ 系统层（服务/前端）解耦
-- ⚙️ 训练方案：LoRA 双基座融合（multilingual + cve 专项）
+- ⚙️ 训练方案：基于 CVE 专项预训练模型的单基底 LoRA 微调，聚焦漏洞语义理解
+- 🎨 UI 优化：系统层前端界面进行了深度优化，提供更直观的数据大盘与训练监控
 - 🚀 工程化复现：从 NVD 拉取到重训上线均可按命令复现
 - 📊 系统化运营：支持预测历史、训练状态与配置化管理
 - 🛡️ 预测稳健性：低质量/异常文本优先回退 `CWE-OTHER`，降低误命中具体 CWE
@@ -48,18 +49,26 @@
 ```text
 bs-bert-final/
 ├─ requirements.txt
+├─ docs/                              # 项目全局文档（如进度汇报等）
 ├─ CVSS-BERT-Model/                   # 模型训练与数据处理
-│  ├─ configs/lora.yaml
-│  ├─ data_processing/
-│  ├─ model_training/
-│  ├─ nvd-datasets/
-│  └─ bert-classifier/profiles/lora/  # 默认 LoRA profile 产物目录
+│  ├─ configs/                        # 训练配置文件
+│  ├─ data/                           # 处理后的数据集与状态
+│  ├─ data_processing/                # 数据清洗与预处理脚本
+│  ├─ docs/                           # 模型层专属文档
+│  ├─ model_training/                 # 训练工作流（双基座训练、评估）
+│  ├─ nvd-datasets/                   # NVD 原始数据下载目录
+│  └─ bert-classifier/                # 预训练基座与微调产物
+│     ├─ bert-base-multilingual-cased/# 预训练基座：多语言 (已弃用)
+│     ├─ bert-base-uncased-cve/       # 预训练基座：CVE 专项 (当前唯一基座)
+│     └─ profiles/lora/               # 默认单基底 LoRA 产物目录
 └─ CVSS-BERT-System/                  # 系统服务
    ├─ main.py                         # 后端启动入口
-   ├─ .env.example
-   ├─ sql/init_bert_logs.sql
-   ├─ app/
-   └─ frontend/
+   ├─ predictor_service.py            # 推理服务封装
+   ├─ .env.example                    # 环境变量模板
+   ├─ sql/init_bert_logs.sql          # 数据库初始化脚本
+   ├─ docs/                           # 系统层架构与运行规范文档
+   ├─ app/                            # FastAPI 后端（路由、服务、数据库模型）
+   └─ frontend/                       # Vue 3 前端界面（Vite + Element Plus）
 ```
 
 ## 2. 🛠️ 技术栈
@@ -191,7 +200,7 @@ python data_processing/process_data.py \
   --output data/nvd_cvss_data.csv
 ```
 
-### 5.3 🏋️ 训练 LoRA 双基座融合模型
+### 5.3 🏋️ 训练单基底 LoRA 模型
 
 ```bash
 python -m model_training.train_model \
@@ -204,7 +213,9 @@ python -m model_training.train_model \
 
 - `CVSS-BERT-Model/bert-classifier/profiles/lora/metadata.json`
 - `CVSS-BERT-Model/bert-classifier/profiles/lora/training_history.json`
-- `CVSS-BERT-Model/bert-classifier/profiles/lora/components/`
+- `CVSS-BERT-Model/bert-classifier/profiles/lora/cwe_prototypes.pt`
+- `CVSS-BERT-Model/bert-classifier/profiles/lora/model_state.pt`
+- `CVSS-BERT-Model/bert-classifier/profiles/lora/tokenizer/`
 
 ### 5.4 📈 评估模型
 
@@ -226,14 +237,13 @@ python -m model_training.evaluate \
 
 沿用默认目录时，重启后端即可自动预热默认 predictor。
 
-### 5.6 📦 手动下载两个预训练基座
+### 5.6 📦 手动下载预训练基座
 
-训练前需要先把 `CVSS-BERT-Model/bert-classifier` 下的两个基座目录准备好，仓库默认不跟踪这些预训练权重文件。
+训练前需要先把 `CVSS-BERT-Model/bert-classifier` 下的基座目录准备好，仓库默认不跟踪这些预训练权重文件。
 
+当前系统仅需下载 CVE 专项基座：
 - `CVSS-BERT-Model/bert-classifier/bert-base-uncased-cve/`
   - 来源：<https://huggingface.co/sushanrai/CVE_BERT_DMSV>
-- `CVSS-BERT-Model/bert-classifier/bert-base-multilingual-cased/`
-  - 来源：<https://huggingface.co/google-bert/bert-base-multilingual-uncased>
 
 建议做法是直接从 Hugging Face 下载对应模型文件后，解压或同步到上述目录中，确保训练脚本能够读取到本地基座模型路径。若目录为空，LoRA 训练和评估流程将无法正常启动。
 

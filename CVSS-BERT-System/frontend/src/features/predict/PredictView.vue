@@ -9,7 +9,7 @@
 
       <div class="hero-panel__status">
         <span>运行模式</span>
-        <strong>LoRA 双基座</strong>
+        <strong>单基底 LoRA</strong>
       </div>
     </article>
 
@@ -33,19 +33,18 @@
 
         <section class="format-suggest">
           <header class="format-suggest__head">
-            <h4>文本格式建议</h4>
-            <el-button text type="primary" @click="applyExampleTemplate">使用示例模板</el-button>
+            <h4>简版写法建议</h4>
+            <el-button text type="primary" @click="applyExampleTemplate">套用简版模板</el-button>
           </header>
 
           <div class="format-suggest__chips">
             <span class="chip">漏洞位置</span>
             <span class="chip">触发条件</span>
-            <span class="chip">影响范围</span>
-            <span class="chip">可利用方式</span>
+            <span class="chip">影响结果</span>
           </div>
 
           <p class="format-suggest__hint">
-            建议控制在 80 - 300 字
+            写清位置、触发条件和影响即可
           </p>
         </section>
 
@@ -460,9 +459,8 @@ function clearResult() {
 function applyExampleTemplate() {
   description.value = [
     '漏洞位置: 文件上传接口 /api/admin/upload',
-    '触发条件: 未授权用户可构造恶意文件名参数，后端缺少路径规范化校验。',
-    '影响范围: 可能造成任意文件覆盖并触发远程命令执行。',
-    '可利用方式: 通过 ../ 绕过目录限制后写入脚本文件。'
+    '触发条件: 未授权用户上传恶意文件时，后端缺少路径规范化校验。',
+    '影响结果: 可能导致任意文件覆盖或脚本写入。'
   ].join('\n')
 }
 
