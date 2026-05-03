@@ -19,7 +19,6 @@
       <div class="scheme-note" v-if="currentMeta">
         <strong>{{ currentMeta.title }}</strong>
         <p>{{ currentMeta.note }}</p>
-        <p class="scheme-note__path">工作目录: <code>{{ currentMeta.workDir }}</code></p>
       </div>
     </article>
 
@@ -35,9 +34,9 @@
       <div class="dataset-help" v-if="currentMeta">
         <h4>独立流程说明</h4>
         <ul>
-          <li>仅处理目录：<code>{{ currentMeta.dataRawDir }}</code> 下数据。</li>
-          <li>处理脚本：<code>{{ currentMeta.dataScript }}</code>。</li>
-          <li>输出目录：<code>{{ currentMeta.dataProcessedDir }}</code>。</li>
+          <li>仅处理当前方案对应的数据源。</li>
+          <li>执行方案内置的数据处理脚本。</li>
+          <li>处理结果自动写入当前方案的数据输出区。</li>
         </ul>
       </div>
 
@@ -53,6 +52,43 @@
         </article>
       </div>
       <el-empty v-else description="暂无处理后 CSV" :image-size="60" />
+
+      <div class="scheme-summary-wrap">
+        <article class="scheme-summary-card">
+          <header>
+            <strong>{{ schemeDisplayName(selectedScheme) }} 清洗后数据</strong>
+            <span>{{ summaryTitle() }}</span>
+          </header>
+          <template v-if="currentProcessedSummary?.available">
+            <div class="split-grid">
+              <article>
+                <span>训练集</span>
+                <strong>{{ currentProcessedSummary?.train_samples || 0 }}</strong>
+                <em>占比 {{ formatRatio(splitActualRatio('train')) }}</em>
+              </article>
+              <article>
+                <span>验证集</span>
+                <strong>{{ currentProcessedSummary?.val_samples || 0 }}</strong>
+                <em>占比 {{ formatRatio(splitActualRatio('val')) }}</em>
+              </article>
+              <article>
+                <span>测试集</span>
+                <strong>{{ currentProcessedSummary?.test_samples || 0 }}</strong>
+                <em>占比 {{ formatRatio(splitActualRatio('test')) }}</em>
+              </article>
+            </div>
+
+            <p class="split-ratio-note">
+              目标比例：
+              train {{ formatRatio(splitTargetRatio('train')) }} /
+              val {{ formatRatio(splitTargetRatio('val')) }} /
+              test {{ formatRatio(splitTargetRatio('test')) }}
+              ，总样本 {{ currentProcessedSummary?.total_samples || 0 }} 条。
+            </p>
+          </template>
+          <el-empty v-else description="暂无清洗后数据摘要" :image-size="52" />
+        </article>
+      </div>
     </article>
 
     <article class="surface-card panel config-panel">
@@ -66,8 +102,6 @@
           <el-button size="small" :disabled="loadingConfig" @click="reloadConfig">重载 YAML</el-button>
         </div>
       </header>
-
-      <p class="config-path" v-if="currentMeta">配置文件：<code>{{ currentMeta.configPath }}</code></p>
 
       <el-alert v-if="errorMessage" type="error" :closable="false" show-icon :title="errorMessage" />
 
@@ -118,7 +152,7 @@
       </div>
 
       <el-progress :percentage="progressPercent" :status="progressStatus" :stroke-width="12" />
-      <p class="job-message">{{ activeJob?.message || '准备执行训练任务。' }}</p>
+      <p class="job-message">{{ jobMessage }}</p>
 
       <div class="job-actions">
         <el-button
@@ -143,9 +177,8 @@
       </div>
 
       <div class="command-hint" v-if="currentMeta">
-        <h4>脚本执行命令（来自 README）</h4>
-        <pre>{{ currentMeta.trainCmd }}
-{{ currentMeta.evalCmd }}</pre>
+        <h4>执行说明</h4>
+        <p>点击“开始训练/开始评估”后，系统将调用当前方案预设脚本并自动回传进度。</p>
       </div>
     </article>
 
@@ -169,8 +202,8 @@
       </div>
 
       <div class="command-hint" v-if="currentMeta">
-        <h4>保存命令（来自 README）</h4>
-        <pre>{{ currentMeta.exportCmd }}</pre>
+        <h4>执行说明</h4>
+        <p>点击“保存模型”后，系统将按当前方案执行导出流程并覆盖保存最新产物。</p>
       </div>
     </article>
   </section>
@@ -188,6 +221,7 @@ import {
   startTrainingJob,
   stopTrainingJob,
   type TrainingDatasetItem,
+  type TrainingProcessedSummary,
   type TrainingJobStatusResponse,
   type TrainingSchemeSummary
 } from '../../api/training'
@@ -195,10 +229,12 @@ import {
 const selectedScheme = shallowRef('full')
 const trainingSchemes = ref<TrainingSchemeSummary[]>([])
 const yamlText = shallowRef('')
+const yamlMaskedSecrets = ref<string[]>([])
 const loadingConfig = shallowRef(false)
 const savingConfig = shallowRef(false)
 const processingDatasets = shallowRef(false)
 const datasets = ref<TrainingDatasetItem[]>([])
+const processedSummaryByScheme = ref<Record<string, TrainingProcessedSummary | null>>({})
 const currentCsvPath = shallowRef<string | null>(null)
 const errorMessage = shallowRef<string | null>(null)
 const activeJob = ref<TrainingJobStatusResponse | null>(null)
@@ -208,42 +244,16 @@ let pollTimer: number | null = null
 type SchemeMeta = {
   title: string
   note: string
-  workDir: string
-  dataRawDir: string
-  dataProcessedDir: string
-  dataScript: string
-  configPath: string
-  trainCmd: string
-  evalCmd: string
-  exportCmd: string
 }
 
 const schemeMeta: Record<string, SchemeMeta> = {
   full: {
     title: '全量三任务微调',
-    note: '该流程仅操作 FULL 目录及其配置/脚本，不与 LoRA 共用数据处理或训练入口。',
-    workDir: 'CVSS-BERT-Models/bert-fullfinetune-train',
-    dataRawDir: 'CVSS-BERT-Models/bert-fullfinetune-train/data/raw',
-    dataProcessedDir: 'CVSS-BERT-Models/bert-fullfinetune-train/data/processed',
-    dataScript: 'CVSS-BERT-Models/bert-fullfinetune-train/scripts/data/run_data_pipeline.ps1',
-    configPath: 'CVSS-BERT-Models/bert-fullfinetune-train/training/configs/experiment_fullfinetune_base.yaml',
-    trainCmd: 'powershell -ExecutionPolicy Bypass -File scripts/bert_base/train.ps1 -Config training/configs/experiment_fullfinetune_base.yaml -AutoLossWeights',
-    evalCmd: 'powershell -ExecutionPolicy Bypass -File scripts/bert_base/eval.ps1 -Config training/configs/experiment_fullfinetune_base.yaml -AllowOverwrite',
-    exportCmd:
-      "$env:PYTHONPATH='training/src'\npython -m cvss_bert.training.export_saved_model --config training/configs/experiment_fullfinetune_base.yaml --output-dir training/outputs/saved_model/bert-base-uncased-new --allow-overwrite"
+    note: '该流程仅操作 FULL 方案，不与 LoRA 方案共用数据处理或训练入口。'
   },
   lora: {
     title: 'LoRA 八向量微调',
-    note: '该流程仅操作 LoRA 目录及其配置/脚本；其基底模型来源于 FULL 融合后结果。',
-    workDir: 'CVSS-BERT-Models/bert-lora-train',
-    dataRawDir: 'CVSS-BERT-Models/bert-lora-train/data/raw',
-    dataProcessedDir: 'CVSS-BERT-Models/bert-lora-train/data/processed',
-    dataScript: 'CVSS-BERT-Models/bert-lora-train/scripts/data/run_data_pipeline.ps1',
-    configPath: 'CVSS-BERT-Models/bert-lora-train/training/configs/experiment_lora_new.yaml',
-    trainCmd: 'powershell -ExecutionPolicy Bypass -File scripts/bert_new_lora/train.ps1 -Config training/configs/experiment_lora_new.yaml -UseRecommendedLossWeights',
-    evalCmd: 'powershell -ExecutionPolicy Bypass -File scripts/bert_new_lora/eval.ps1 -Config training/configs/experiment_lora_new.yaml -AllowOverwrite',
-    exportCmd:
-      "$env:PYTHONPATH='training/src'\npython -m cvss_bert.training.export_saved_model --config training/configs/experiment_lora_new.yaml --output-dir training/outputs/saved_model/bert-lora-cvss-model --allow-overwrite"
+    note: '该流程仅操作 LoRA 方案；其基底模型来源于 FULL 方案融合结果。'
   }
 }
 
@@ -251,6 +261,7 @@ const currentMeta = computed(() => schemeMeta[selectedScheme.value])
 const zipDatasets = computed(() => datasets.value.filter((item) => item.kind === 'zip'))
 const csvDatasets = computed(() => datasets.value.filter((item) => item.kind === 'csv'))
 const canStartJob = computed(() => Boolean(currentCsvPath.value))
+const currentProcessedSummary = computed(() => processedSummaryByScheme.value[selectedScheme.value] || null)
 
 const progressPercent = computed(() => {
   if (!activeJob.value) {
@@ -321,6 +332,11 @@ const speedText = computed(() => {
   return '-'
 })
 
+const jobMessage = computed(() => {
+  const raw = activeJob.value?.message || '准备执行训练任务。'
+  return sanitizePathText(raw)
+})
+
 function formatDuration(rawSeconds?: number | null) {
   if (typeof rawSeconds !== 'number' || Number.isNaN(rawSeconds) || rawSeconds < 0) {
     return '00:00:00'
@@ -330,6 +346,77 @@ function formatDuration(rawSeconds?: number | null) {
   const minute = Math.floor((total % 3600) / 60)
   const second = total % 60
   return [hour, minute, second].map((item) => String(item).padStart(2, '0')).join(':')
+}
+
+function schemeDisplayName(scheme: string) {
+  return scheme.toUpperCase() === 'LORA' ? 'LoRA 八向量' : 'FULL 全量三任务'
+}
+
+function summaryTitle() {
+  const summary = currentProcessedSummary.value
+  if (!summary?.available) {
+    return '未生成'
+  }
+  return summary.split_mode ? `划分模式：${summary.split_mode}` : '划分模式：默认'
+}
+
+function splitActualRatio(key: 'train' | 'val' | 'test') {
+  return currentProcessedSummary.value?.split_ratio_actual?.[key] ?? 0
+}
+
+function splitTargetRatio(key: 'train' | 'val' | 'test') {
+  const summary = currentProcessedSummary.value
+  if (!summary?.split_ratio_target) {
+    return splitActualRatio(key)
+  }
+  return summary.split_ratio_target[key] ?? splitActualRatio(key)
+}
+
+function formatRatio(value: number) {
+  return `${(value * 100).toFixed(2)}%`
+}
+
+function sanitizePathText(raw: string): string {
+  if (!raw) {
+    return ''
+  }
+  const winPath = /[A-Za-z]:\\[^\s'"]+/g
+  const unixPath = /(?:^|\s)(\/[^\s'"]+)/g
+  const relPath = /\b(?:\.\.?[\\/])[^\s'"]+/g
+  return raw
+    .replace(winPath, '[已隐藏路径]')
+    .replace(unixPath, (full, p1) => full.replace(p1, '[已隐藏路径]'))
+    .replace(relPath, '[已隐藏路径]')
+}
+
+function maskYamlPaths(raw: string): { maskedText: string; secrets: string[] } {
+  if (!raw) {
+    return { maskedText: '', secrets: [] }
+  }
+  const secrets: string[] = []
+  const mark = '[已隐藏路径]'
+  const pattern = /[A-Za-z]:\\[^\s'"]+|(?:^|\s)(\/[^\s'"]+)|\b(?:\.\.?[\\/])[^\s'"]+/g
+  const maskedText = raw.replace(pattern, (full, unixPath) => {
+    const hit = unixPath ? String(unixPath) : String(full).trim()
+    secrets.push(hit)
+    if (unixPath) {
+      return full.replace(unixPath, mark)
+    }
+    return mark
+  })
+  return { maskedText, secrets }
+}
+
+function restoreMaskedPaths(maskedText: string, secrets: string[]): string {
+  if (!maskedText || !secrets.length) {
+    return maskedText
+  }
+  let index = 0
+  return maskedText.replace(/\[已隐藏路径\]/g, () => {
+    const current = secrets[index]
+    index += 1
+    return current ?? '[已隐藏路径]'
+  })
 }
 
 async function loadSchemes() {
@@ -350,7 +437,9 @@ async function loadConfig() {
   errorMessage.value = null
   try {
     const response = await getTrainingScheme(selectedScheme.value)
-    yamlText.value = response.yaml_text
+    const masked = maskYamlPaths(response.yaml_text)
+    yamlText.value = masked.maskedText
+    yamlMaskedSecrets.value = masked.secrets
   } catch (error: unknown) {
     errorMessage.value = error instanceof Error ? error.message : '读取训练配置失败。'
   } finally {
@@ -363,8 +452,20 @@ async function loadDatasets() {
     const response = await getTrainingDatasets(selectedScheme.value)
     datasets.value = response.items
     currentCsvPath.value = response.current_csv_path
+    if (response.processed_summary) {
+      processedSummaryByScheme.value[selectedScheme.value] = response.processed_summary
+    }
   } catch (error: unknown) {
     errorMessage.value = error instanceof Error ? error.message : '读取训练数据失败。'
+  }
+}
+
+async function loadProcessedSummaryForScheme(scheme: string) {
+  try {
+    const response = await getTrainingDatasets(scheme)
+    processedSummaryByScheme.value[scheme] = response.processed_summary || null
+  } catch {
+    processedSummaryByScheme.value[scheme] = null
   }
 }
 
@@ -383,7 +484,7 @@ async function loadCurrentJob() {
 }
 
 async function onSchemeChange() {
-  await Promise.all([loadConfig(), loadDatasets(), loadCurrentJob()])
+  await Promise.all([loadConfig(), loadDatasets(), loadCurrentJob(), loadProcessedSummaryForScheme(selectedScheme.value)])
 }
 
 async function processDatasets() {
@@ -396,6 +497,9 @@ async function processDatasets() {
     })
     datasets.value = response.items
     currentCsvPath.value = response.current_csv_path
+    if (response.processed_summary) {
+      processedSummaryByScheme.value[selectedScheme.value] = response.processed_summary
+    }
   } catch (error: unknown) {
     errorMessage.value = error instanceof Error ? error.message : '执行数据处理失败。'
   } finally {
@@ -407,8 +511,11 @@ async function saveConfig() {
   savingConfig.value = true
   errorMessage.value = null
   try {
-    const response = await saveTrainingScheme(selectedScheme.value, yamlText.value)
-    yamlText.value = response.yaml_text
+    const payloadYaml = restoreMaskedPaths(yamlText.value, yamlMaskedSecrets.value)
+    const response = await saveTrainingScheme(selectedScheme.value, payloadYaml)
+    const masked = maskYamlPaths(response.yaml_text)
+    yamlText.value = masked.maskedText
+    yamlMaskedSecrets.value = masked.secrets
   } catch (error: unknown) {
     errorMessage.value = error instanceof Error ? error.message : '保存训练配置失败。'
   } finally {
@@ -492,7 +599,13 @@ async function stopJob() {
 
 onMounted(async () => {
   await loadSchemes()
-  await Promise.all([loadConfig(), loadDatasets(), loadCurrentJob()])
+  await Promise.all([
+    loadConfig(),
+    loadDatasets(),
+    loadCurrentJob(),
+    loadProcessedSummaryForScheme('full'),
+    loadProcessedSummaryForScheme('lora')
+  ])
 })
 
 onUnmounted(() => {
@@ -566,18 +679,8 @@ onUnmounted(() => {
   font-size: 12px;
 }
 
-.scheme-note__path code {
-  font-size: 12px;
-}
-
 .yaml-editor {
   min-height: 420px;
-}
-
-.config-path {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 12px;
 }
 
 .dataset-help {
@@ -628,6 +731,75 @@ onUnmounted(() => {
 .dataset-list {
   display: grid;
   gap: 8px;
+}
+
+.scheme-summary-wrap {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.scheme-summary-card {
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.76);
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.scheme-summary-card > header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+
+.scheme-summary-card > header strong {
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.scheme-summary-card > header span {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.split-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.split-grid article {
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.76);
+  padding: 8px;
+  display: grid;
+  gap: 4px;
+}
+
+.split-grid span {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.split-grid strong {
+  color: var(--text-strong);
+  font-size: 15px;
+}
+
+.split-grid em {
+  color: var(--text-main);
+  font-size: 11px;
+  font-style: normal;
+}
+
+.split-ratio-note {
+  margin: 0;
+  color: var(--text-main);
+  font-size: 12px;
 }
 
 .dataset-item {
@@ -705,20 +877,18 @@ onUnmounted(() => {
   font-size: 13px;
 }
 
-.command-hint pre {
+.command-hint p {
   margin: 0;
-  padding: 8px;
-  overflow: auto;
-  border-radius: 8px;
-  border: 1px solid var(--line-soft);
-  background: rgba(15, 23, 42, 0.04);
   color: var(--text-main);
   font-size: 12px;
-  white-space: pre-wrap;
-  word-break: break-word;
+  line-height: 1.6;
 }
 
 @media (max-width: 760px) {
+  .split-grid {
+    grid-template-columns: 1fr;
+  }
+
   .job-grid {
     grid-template-columns: 1fr;
   }

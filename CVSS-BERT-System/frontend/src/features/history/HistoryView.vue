@@ -1,10 +1,10 @@
-<template>
+﻿<template>
   <section class="history-page">
     <article class="surface-card history-summary">
       <header class="panel-head">
         <h3>历史统计</h3>
         <div class="toolbar">
-          <el-input-number v-model="limit" :min="5" :max="200" :step="5" size="small" />
+          <el-input-number v-model="pageSize" :min="5" :max="200" :step="5" size="small" @change="onPageSizeInputChange" />
           <el-button size="small" :loading="loading" @click="loadHistory">刷新</el-button>
         </div>
       </header>
@@ -51,7 +51,7 @@
     <article class="surface-card history-table-card">
       <header class="panel-head">
         <h3>历史明细</h3>
-        <span class="panel-tip">展示 FULL 与 LoRA 全部记录</span>
+        <span class="panel-tip">默认展示核心字段，点击查看可见审计字段</span>
       </header>
 
       <el-table :data="rows" border stripe size="small" table-layout="fixed">
@@ -63,18 +63,69 @@
             <el-tag :type="severityTagType(scope.row.severity_level)">{{ normalizeSeverity(scope.row.severity_level) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="predicted_vuln_type" label="预测漏洞类型" min-width="220" />
-        <el-table-column prop="cwe_title" label="漏洞标题" min-width="220" />
+        <el-table-column prop="predicted_vuln_type" label="CWE标签" min-width="160" />
+        <el-table-column prop="cwe_title" label="CWE名称" min-width="260" />
         <el-table-column prop="source_ip" label="来源" width="140" />
-        <el-table-column prop="input_description" label="输入文本" min-width="460" show-overflow-tooltip />
+        <el-table-column prop="input_description" label="输入文本" min-width="420" show-overflow-tooltip />
+        <el-table-column label="详情" width="90" fixed="right">
+          <template #default="scope">
+            <el-button size="small" text @click="openDetail(scope.row.id)">查看</el-button>
+          </template>
+        </el-table-column>
       </el-table>
+      <div class="pagination-row">
+        <el-pagination
+          v-model:current-page="page"
+          v-model:page-size="pageSize"
+          background
+          layout="total, sizes, prev, pager, next, jumper"
+          :page-sizes="[10, 20, 30, 50, 100, 200]"
+          :total="total"
+          @change="loadHistory"
+        />
+      </div>
+
+      <el-drawer
+        v-model="detailVisible"
+        title="历史记录详情"
+        :size="520"
+        destroy-on-close
+        append-to-body
+        class="history-detail-drawer"
+      >
+        <div class="detail-scroll-panel">
+          <el-skeleton v-if="detailLoading" :rows="10" animated />
+          <el-alert
+            v-else-if="detailErrorMessage"
+            type="error"
+            :closable="false"
+            show-icon
+            :title="detailErrorMessage"
+          />
+          <el-descriptions v-else-if="detailRow" :column="1" border size="small">
+            <el-descriptions-item label="时间">{{ formatDateTime(detailRow.query_time) }}</el-descriptions-item>
+            <el-descriptions-item label="严重度">{{ normalizeSeverity(detailRow.severity_level) }}</el-descriptions-item>
+            <el-descriptions-item label="CWE标签">{{ detailRow.predicted_vuln_type || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="CWE名称">{{ detailRow.cwe_title || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="分析模式">{{ detailRow.analysis_mode || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="训练方案">{{ detailRow.training_method || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="模型名称">{{ detailRow.model_name || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="模型版本">{{ detailRow.model_version || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="模型配置">{{ detailRow.model_profile || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="CWE 描述">{{ detailRow.cwe_description || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="CWE 参考链接">{{ detailRow.cwe_url || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="来源 IP">{{ detailRow.source_ip }}</el-descriptions-item>
+            <el-descriptions-item label="输入描述">{{ detailRow.input_description }}</el-descriptions-item>
+          </el-descriptions>
+        </div>
+      </el-drawer>
     </article>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
-import { getHistory, type HistoryRow } from '../../api/cvss'
+import { getHistoryDetail, getHistoryPage, type HistoryDetailRow, type HistorySummaryRow } from '../../api/cvss'
 import { formatDateTime, normalizeSeverity, severityTagType } from '../../shared/utils/format'
 import { useEChart } from '../../shared/composables/useEChart'
 
@@ -84,10 +135,16 @@ type SeverityRow = {
   percent: string
 }
 
-const limit = shallowRef(30)
+const page = shallowRef(1)
+const pageSize = shallowRef(30)
+const total = shallowRef(0)
 const loading = shallowRef(false)
 const errorMessage = shallowRef<string | null>(null)
-const rows = ref<HistoryRow[]>([])
+const rows = ref<HistorySummaryRow[]>([])
+const detailVisible = shallowRef(false)
+const detailLoading = shallowRef(false)
+const detailRow = shallowRef<HistoryDetailRow | null>(null)
+const detailErrorMessage = shallowRef<string | null>(null)
 
 const severityPieChart = useEChart()
 const severityTrendChart = useEChart()
@@ -296,7 +353,9 @@ async function loadHistory() {
   errorMessage.value = null
 
   try {
-    rows.value = await getHistory(limit.value, 'lora')
+    const payload = await getHistoryPage(page.value, pageSize.value)
+    rows.value = payload.items
+    total.value = payload.total
     await renderCharts()
   } catch (error: unknown) {
     if (typeof error === 'object' && error && 'response' in error) {
@@ -307,6 +366,31 @@ async function loadHistory() {
     }
   } finally {
     loading.value = false
+  }
+}
+
+function onPageSizeInputChange() {
+  page.value = 1
+  void loadHistory()
+}
+
+async function openDetail(logId: number) {
+  detailVisible.value = true
+  detailLoading.value = true
+  detailRow.value = null
+  detailErrorMessage.value = null
+
+  try {
+    detailRow.value = await getHistoryDetail(logId)
+  } catch (error: unknown) {
+    if (typeof error === 'object' && error && 'response' in error) {
+      const response = (error as { response?: { data?: { detail?: string } } }).response
+      detailErrorMessage.value = response?.data?.detail || '读取详情失败。'
+    } else {
+      detailErrorMessage.value = error instanceof Error ? error.message : '读取详情失败。'
+    }
+  } finally {
+    detailLoading.value = false
   }
 }
 
@@ -437,6 +521,22 @@ watch(
 
 .chart--wide {
   height: 300px;
+}
+
+.pagination-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.detail-scroll-panel {
+  height: calc(100vh - 92px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+:deep(.history-detail-drawer .el-drawer__body) {
+  padding: 12px 16px 16px;
+  overflow: hidden;
 }
 
 @media (max-width: 1100px) {

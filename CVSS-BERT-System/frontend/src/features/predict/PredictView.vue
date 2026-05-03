@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <section class="predict-page">
     <article class="surface-card hero-panel">
       <div>
@@ -27,7 +27,7 @@
             :rows="6"
             :maxlength="DESCRIPTION_MAX_LENGTH"
             show-word-limit
-            placeholder="输入 CVE 描述、漏洞复现信息或审计结论（最多 500 字）"
+            placeholder="输入 CVE 描述、漏洞复现信息或审计结论（最多 2000 字）"
           />
         </el-form-item>
 
@@ -71,17 +71,24 @@
             </article>
             <article class="summary-kpi">
               <span>Top CWE</span>
-              <strong>{{ primaryCwe?.id || 'N/A' }}</strong>
+              <strong>{{ topCweLabel }}</strong>
             </article>
             <article class="summary-kpi">
               <span>模型档案</span>
-              <strong>{{ result.model_profile || 'lora' }}</strong>
+              <strong>{{ result.model_profile || 'dual-model' }}</strong>
             </article>
           </div>
 
           <div class="vector-box">
             <span>CVSS Vector</span>
             <strong>{{ result.vector }}</strong>
+          </div>
+
+          <div class="top-cwe-box" v-if="primaryCwe">
+            <h4>Top CWE 官方信息</h4>
+            <p><strong>标签号：</strong>{{ primaryCwe.id }}</p>
+            <p><strong>漏洞名字：</strong>{{ primaryCwe.title || '-' }}</p>
+            <p><strong>官方描述：</strong>{{ primaryCwe.description || '-' }}</p>
           </div>
 
           <p class="summary-text">{{ resultSummary }}</p>
@@ -169,7 +176,7 @@ type CweCandidateRow = {
   isPrimary: boolean
 }
 
-const DESCRIPTION_MAX_LENGTH = 500
+const DESCRIPTION_MAX_LENGTH = 2000
 
 const cvssMetricOrder = [
   'cvssV3_attackVector',
@@ -303,6 +310,7 @@ const topCweCandidates = computed<CweCandidateRow[]>(() => {
 })
 
 const primaryCwe = computed(() => topCweCandidates.value.find((item) => item.isPrimary) || topCweCandidates.value[0] || null)
+const topCweLabel = computed(() => result.value?.cwe?.label || primaryCwe.value?.id || 'N/A')
 
 const resultSummary = computed(() => {
   if (!result.value) {
@@ -465,7 +473,6 @@ async function submitPredict() {
     result.value = await predict(
       {
         description: description.value,
-        training_method: 'lora',
         analysis_id: activeAnalysisId.value
       },
       {
@@ -692,6 +699,28 @@ watch(
   font-size: 13px;
   line-height: 1.5;
   word-break: break-all;
+}
+
+.top-cwe-box {
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.76);
+  padding: 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.top-cwe-box h4 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.top-cwe-box p {
+  margin: 0;
+  color: var(--text-main);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .summary-text {

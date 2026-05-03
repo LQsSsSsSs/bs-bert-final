@@ -4,7 +4,7 @@
       <div>
         <p class="hero-card__eyebrow">System Overview</p>
         <h3>漏洞风险运营台</h3>
-        <p>对齐 CVSS-BERT-Models 新模型层，统一展示 FULL 全量三任务与 LoRA 八向量方案运行状态。</p>
+        <p>对齐新模型层，统一展示 FULL 三任务与 LoRA 八向量方案的运行状态与评分。</p>
       </div>
       <div class="hero-card__status">
         <span>API 状态</span>
@@ -34,16 +34,33 @@
     <article class="surface-card model-layer-board">
       <header class="panel-head">
         <h4>模型层信息</h4>
-        <span>CVSS-BERT-Models</span>
+        <span>双方案运行状态</span>
       </header>
       <div class="layer-grid">
         <article>
           <strong>FULL 全量三任务</strong>
-          <p>训练目录：bert-fullfinetune-train，评估来源：training/outputs/reports/*/val_metrics.json。</p>
+          <p>用于 CWE、严重性与分数头预测，评分按最新评估结果自动汇总。</p>
         </article>
         <article>
           <strong>LoRA 八向量</strong>
-          <p>训练目录：bert-lora-train，主指标使用 overall.macro_f1（映射为 selection score）。</p>
+          <p>用于 CVSS v3.* 八向量预测，主指标使用 macro-f1 作为方案评分。</p>
+        </article>
+      </div>
+    </article>
+
+    <article class="surface-card split-board">
+      <header class="panel-head">
+        <h4>数据划分方法说明</h4>
+        <span>训练集 / 验证集 / 测试集</span>
+      </header>
+      <div class="split-method-grid">
+        <article class="split-method-card" v-for="item in splitMethodRows" :key="item.scheme">
+          <strong>{{ item.title }}</strong>
+          <p class="split-method-card__meta">目标比例：{{ item.ratio }}</p>
+          <p class="split-method-card__method">{{ item.method }}</p>
+          <ul class="split-reasons">
+            <li v-for="reason in item.reasons" :key="reason">{{ reason }}</li>
+          </ul>
         </article>
       </div>
     </article>
@@ -108,6 +125,13 @@ import { readOverviewCache, writeOverviewCache } from './overviewCache'
 
 type SeverityLevel = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN'
 type ExplanationRow = { title: string; description: string }
+type SplitMethodRow = {
+  scheme: 'full' | 'lora'
+  title: string
+  ratio: string
+  method: string
+  reasons: string[]
+}
 
 const apiHealthy = shallowRef(false)
 const defaultTrainingMethod = shallowRef('N/A')
@@ -121,6 +145,31 @@ const scoreChart = useEChart()
 const severityChart = useEChart()
 const scoreChartRef = scoreChart.chartRef
 const severityChartRef = severityChart.chartRef
+
+const splitMethodRows: SplitMethodRow[] = [
+  {
+    scheme: 'full',
+    title: 'FULL 全量三任务',
+    ratio: '80% / 10% / 10%',
+    method: '分层比例划分（按严重性与关键向量维度分层，固定随机种子）。',
+    reasons: [
+      '保持训练、验证、测试在主要标签分布上的一致性，降低抽样偏差。',
+      '验证集与测试集与训练集同分布，便于稳定比较模型结构与超参数改动的真实增益。',
+      '固定随机种子可提升实验可复现性，满足科研评估规范。'
+    ]
+  },
+  {
+    scheme: 'lora',
+    title: 'LoRA 八向量',
+    ratio: '80% / 10% / 10%（目标比例）',
+    method: '时间分层划分（按发布时间先后切分），未知时间样本使用分层比例回退。',
+    reasons: [
+      '时间切分更接近真实部署场景，可评估模型对未来漏洞样本的前向泛化能力。',
+      '避免随机切分造成时间信息泄漏，降低对测试性能的乐观偏差。',
+      '对缺失时间字段样本采用分层回退，可兼顾数据利用率与类别均衡性。'
+    ]
+  }
+]
 
 const healthStatusText = computed(() => (apiHealthy.value ? 'Online' : 'Offline'))
 const healthStatusClass = computed(() => (apiHealthy.value ? 'ok' : 'down'))
@@ -157,16 +206,16 @@ const severityStats = computed(() => {
 const explanationRows: ExplanationRow[] = [
   {
     title: '数据口径',
-    description: '总览页所有评分均来自 /api/profile-scores 接口，按 FULL 与 LoRA 两套方案分别读取。',
+    description: '总览页评分来自后端评分接口，按 FULL 与 LoRA 两套方案分别读取。'
   },
   {
     title: '指标口径',
-    description: 'LoRA 主指标采用 overall.macro_f1；FULL 保留三任务与 CVSS 回归相关指标。',
+    description: 'LoRA 主指标使用 overall.macro_f1；FULL 展示多任务与整体精度指标。'
   },
   {
     title: '运维口径',
-    description: '健康状态、评分、历史记录均来自后端实时接口，不再使用静态成熟度打分。',
-  },
+    description: '健康状态、评分与历史记录均来自后端实时接口，不依赖静态数据。'
+  }
 ]
 
 function formatSchemeName(scheme: string) {
@@ -200,12 +249,12 @@ function renderScoreChart() {
       min: 0,
       max: 1,
       axisLabel: { formatter: (value: number) => value.toFixed(2) },
-      splitLine: { lineStyle: { color: 'rgba(63, 103, 130, 0.14)' } },
+      splitLine: { lineStyle: { color: 'rgba(63, 103, 130, 0.14)' } }
     },
     series: [
       { name: 'Selection Score', type: 'bar', barMaxWidth: 26, data: selectionData, itemStyle: { color: '#1e88d2' } },
-      { name: 'Overall Accuracy', type: 'bar', barMaxWidth: 26, data: accuracyData, itemStyle: { color: '#58b6e8' } },
-    ],
+      { name: 'Overall Accuracy', type: 'bar', barMaxWidth: 26, data: accuracyData, itemStyle: { color: '#58b6e8' } }
+    ]
   })
 }
 
@@ -220,9 +269,9 @@ function renderSeverityChart() {
         center: ['50%', '45%'],
         itemStyle: { borderColor: '#fff', borderWidth: 2 },
         label: { formatter: '{b}: {d}%' },
-        data: severityStats.value.map((item) => ({ name: item.level, value: item.count })),
-      },
-    ],
+        data: severityStats.value.map((item) => ({ name: item.level, value: item.count }))
+      }
+    ]
   })
 }
 
@@ -246,7 +295,7 @@ async function bootstrap() {
       api.get('/api/health'),
       getProfiles(),
       getProfileScores(),
-      getHistory(historySampleSize),
+      getHistory(historySampleSize)
     ])
 
     apiHealthy.value = healthRes.data?.status === 'ok'
@@ -259,7 +308,7 @@ async function bootstrap() {
       defaultTrainingMethod: defaultTrainingMethod.value,
       enabledSchemeCount: enabledSchemeCount.value,
       scoreItems: scoreItems.value,
-      recentRows: recentRows.value,
+      recentRows: recentRows.value
     })
 
     await nextTick()
@@ -378,34 +427,58 @@ watch(severityStats, () => renderSeverityChart(), { deep: true })
   font-size: 12px;
 }
 
-.model-layer-board {
+.model-layer-board,
+.split-board {
   padding: 16px;
   display: grid;
   gap: 12px;
 }
 
-.layer-grid {
+.layer-grid,
+.split-method-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
-.layer-grid article {
+.layer-grid article,
+.split-method-card {
   border: 1px solid var(--line-soft);
   border-radius: 12px;
   padding: 12px;
   background: rgba(255, 255, 255, 0.74);
 }
 
-.layer-grid strong {
+.layer-grid strong,
+.split-method-card strong {
   color: var(--text-strong);
 }
 
-.layer-grid p {
+.layer-grid p,
+.split-method-card p {
   margin: 6px 0 0;
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.6;
+}
+
+.split-method-card__meta {
+  margin: 6px 0 0;
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+.split-method-card__method {
+  margin: 4px 0 0;
+}
+
+.split-reasons {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  color: var(--text-main);
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
 }
 
 .module-board,
@@ -488,6 +561,7 @@ watch(severityStats, () => renderSeverityChart(), { deep: true })
 @media (max-width: 1200px) {
   .kpi-grid,
   .layer-grid,
+  .split-method-grid,
   .visual-board,
   .explanation-list {
     grid-template-columns: 1fr;

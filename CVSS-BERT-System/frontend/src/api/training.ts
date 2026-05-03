@@ -39,11 +39,30 @@ export type TrainingDatasetItem = {
   role: string
 }
 
+export type TrainingProcessedPreviewRow = {
+  values: Record<string, string | number | null>
+}
+
+export type TrainingProcessedSummary = {
+  available: boolean
+  split_mode?: string | null
+  total_samples: number
+  train_samples: number
+  val_samples: number
+  test_samples: number
+  split_ratio_target?: Record<string, number> | null
+  split_ratio_actual: Record<string, number>
+  source_distribution?: Record<string, number> | null
+  preview_columns: string[]
+  preview_rows: TrainingProcessedPreviewRow[]
+}
+
 export type TrainingDatasetListResponse = {
   items: TrainingDatasetItem[]
   current_selection: string[]
   current_csv_path: string | null
   scheme?: string | null
+  processed_summary?: TrainingProcessedSummary | null
 }
 
 export type TrainingDatasetProcessRequest = {
@@ -55,6 +74,7 @@ export type TrainingDatasetProcessResponse = {
   current_csv_path: string
   items: TrainingDatasetItem[]
   scheme?: string | null
+  processed_summary?: TrainingProcessedSummary | null
 }
 
 export type TrainingJobCreateRequest = {

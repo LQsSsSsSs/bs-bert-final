@@ -50,6 +50,8 @@ bs-bert-v4/
 ├─ requirements.txt
 ├─ CVSS-BERT-Models/                  # 新模型层
 │  ├─ README.md
+│  ├─ cwe_descriptions/               # CWE 离线知识库（官方名称/描述/参考链接）
+│  │  └─ cwe_official_descriptions.json
 │  ├─ bert-fullfinetune-train/        # FULL 三任务训练方案
 │  │  ├─ data/
 │  │  ├─ scripts/
@@ -221,6 +223,15 @@ python -m cvss_bert.training.export_saved_model `
 - LoRA 默认：`MinDescLen=30`，且默认开启模板描述过滤与向量一致性过滤
 - 详细参数以各自 `scripts/data/run_data_pipeline.ps1` 为准
 
+### 5.4 CWE 离线说明文档
+
+`CVSS-BERT-Models/cwe_descriptions/cwe_official_descriptions.json` 提供 CWE 官方离线资料，供系统层在预测结果与历史记录展示时补充可读信息。
+
+- 数据来源：MITRE CWE 官方站点（含版本元信息）
+- 核心字段：`cwe_id`、`name`、`official_description`、`source_url`
+- 使用位置：系统层预测服务根据 CWE 标签读取对应名称、描述与参考链接
+- 典型用途：当预测结果为 `CWE-OTHER` 时，仍可基于候选 CWE 标签补充可解释参考信息
+
 ## 6. 🌐 常用 API
 
 | 方法 | 路径 | 说明 |
@@ -247,6 +258,7 @@ python -m cvss_bert.training.export_saved_model `
 3. LoRA 预测 CVSS v3.* 八向量（AV/AC/PR/UI/S/C/I/A）
 4. 组装 CVSS Vector 并融合输出 `vector/base_score/severity/cwe`
 5. 写入历史并返回 `cwe_debug`（含模型路径与时延等信息）
+6. 结合 `CVSS-BERT-Models/cwe_descriptions/cwe_official_descriptions.json` 回填 CWE 名称、官方描述与链接
 
 ## 8. 🧭 常见问题（FAQ）
 
@@ -272,6 +284,7 @@ python -m cvss_bert.training.export_saved_model `
 ## 9. 📚 参考文档
 
 - `CVSS-BERT-Models/README.md`
+- `CVSS-BERT-Models/cwe_descriptions/cwe_official_descriptions.json`
 - `CVSS-BERT-System/app/services/training_manager.py`
 - `CVSS-BERT-System/app/services/vulnerability_predictor.py`
 - `CVSS-BERT-System/app/api/routes.py`
