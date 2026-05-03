@@ -111,10 +111,13 @@ conda install -n cvss-bert-peft -c conda-forge nodejs=20 -y
 在 `CVSS-BERT-System/.env` 中确认以下配置：
 
 - `DATABASE_URL=mysql+pymysql://username:password@127.0.0.1:3306/bert_system?charset=utf8mb4`
+- `DEFAULT_MODEL_VERSION=v4`
 - `DEFAULT_TRAINING_METHOD=lora`
-- `ENABLED_TRAINING_METHODS=lora`（如需双方案切换可改为 `lora,full`）
+- `ENABLED_TRAINING_METHODS=lora,full`
 - `TRAINING_CONDA_ENV=cvss-bert-peft`
 - `NVD_DIR=../CVSS-BERT-Models/bert-lora-train/data/raw`
+- `FULL_SAVED_MODEL_DIR=../CVSS-BERT-Models/bert-fullfinetune-train/training/outputs/saved_model/bert-base-uncased-top100`
+- `LORA_SAVED_MODEL_DIR=../CVSS-BERT-Models/bert-lora-train/training/outputs/saved_model/bert-lora-cvss-model`
 
 ### Step 2. 🗃️ 初始化数据库
 
